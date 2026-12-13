@@ -1,6 +1,6 @@
 /* RIXO AI Trading PRO — offline cache for the simulation app shell.
    This does not fetch live prices, connect to a broker, or send any trade. */
-const CACHE_NAME = "rixo-pro-v7";
+const CACHE_NAME = "rixo-pro-v8";
 const ASSETS = [
   "./",
   "./index.html",

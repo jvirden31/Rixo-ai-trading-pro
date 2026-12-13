@@ -265,7 +265,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <strong id="dataModeText">Simulated (active)</strong>
     <p class="notice" id="marketStatusText">Simulated market: always open for practice. This is not a real market session, and prices below are sample data, not live or delayed quotes.</p>
     <label class="label" for="proxyUrl">Backend proxy URL only (no API key — keys stay server-side)</label>
-    <input id="proxyUrl" type="url" placeholder="https://your-backend.example.com">
+    <input id="proxyUrl" type="url" placeholder="https://rixo-market-api.jvirden31.workers.dev">
     <div class="trade-buttons">
       <button class="secondary" onclick="saveProxyUrl()">Save Proxy URL</button>
       <button class="secondary" onclick="tryLiveData()">Test Live Connection</button>
@@ -276,7 +276,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
       <button class="secondary" onclick="refreshLiveData()">Refresh Live Data</button>
     </div>
     <button class="secondary" onclick="showLiveDataSetup()">Live Data Setup Instructions</button>
-    <div id="liveStatus" class="notice">Live data: NOT CONNECTED. App is running on simulated sample data.</div>
+    <div id="liveStatus" class="notice">Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.</div>
     <div id="liveSetup" class="notice" style="display:none"></div>
   </div>
   <p class="notice">Illustrative sample prices. These update locally only and are not live quotes.</p>
@@ -1143,15 +1143,12 @@ function setDataModeSimulated() {
 function showLiveDataSetup() {
   const el = document.getElementById("liveSetup");
   el.style.display = "block";
-  el.innerHTML = "<strong>Live data is not connected — and no key is asked for here.</strong><br>" +
-    "To connect live data securely you would need: (1) a market-data provider account, " +
-    "(2) a small backend proxy that holds the API key server-side and forwards only public quotes, " +
-    "(3) this app pointed at that proxy, never at a key in the page. " +
-    "Until that backend exists and is tested, the app stays in simulated mode and every price stays labelled sample. " +
-    "Full steps are in BACKEND_SETUP.md and AI_SETUP.md, and the backend code is in server/proxy.js (key in server environment only). Do not paste an API key into this app, a chat, or a file in this project.";
+  el.innerHTML = "<strong>RIXO Cloudflare market-data Worker</strong><br>" +
+    "The app is configured to use your existing Worker URL: " + DEFAULT_PROXY_URL + ". Tap Test Live Connection to verify the quote endpoint. " +
+    "A successful connection supplies market data only; it does not enable real-money trading. The app remains paper-trading only, and no API key belongs in this page.";
 }
 function tryLiveData() {
-  alert("Live data test: NOT CONNECTED.\n\nNo live quote was fetched, because no market-data provider or backend proxy is configured. The app is still running on simulated sample data. See LIVE_DATA_SETUP.md for what would be needed.");
+  alert("Use Test Live Connection to check your saved Cloudflare Worker. The app remains in simulated mode until you choose to enable live quotes for paper trading.");
 }
 function getLiveQuote(symbol) { return null; /* Stub only: returns null until a tested backend proxy is configured. */ }
 
@@ -1410,6 +1407,9 @@ function renderAiAssistant() {
    Until a user deploys that backend with their own credentials and a live test
    succeeds, dataMode stays "simulated" and AI stays "NOT CONNECTED". */
 const PROXY_URL_KEY = "rixo_proxy_url_v1";
+// Existing user-reported Cloudflare Worker. This is only a data proxy;
+// it never connects to a broker or enables real-money orders.
+const DEFAULT_PROXY_URL = "https://rixo-market-api.jvirden31.workers.dev";
 const DATA_MODE_KEY = "rixo_data_mode_v1";
 let dataMode = "simulated";
 try { const savedMode = localStorage.getItem(DATA_MODE_KEY); if (savedMode === "live" || savedMode === "simulated") dataMode = savedMode; } catch (e) {}
@@ -1417,7 +1417,7 @@ let liveQuotes = {};   // symbol -> {price, change, volume, timestamp, source}
 let liveCandles = {};  // symbol -> [{open,high,low,close,volume}]
 let forceSimulatedScan = false;
 let lastLiveTest = null; // {timestamp, symbol, price} from the most recent successful proxy test, in-memory only
-function getProxyUrl() { try { return (localStorage.getItem(PROXY_URL_KEY) || "").trim(); } catch (e) { return ""; } }
+function getProxyUrl() { try { return (localStorage.getItem(PROXY_URL_KEY) || DEFAULT_PROXY_URL).trim(); } catch (e) { return DEFAULT_PROXY_URL; } }
 function saveProxyUrl() {
   const url = document.getElementById("proxyUrl").value.trim();
   if (!url) { alert("Enter a backend proxy URL, or leave live data disconnected and use simulated data."); return; }
@@ -1441,8 +1441,13 @@ async function fetchLiveQuoteFromProxy(symbol) {
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/quote?symbol=" + encodeURIComponent(symbol), {}, 8000);
   if (!res.ok) throw new Error("Proxy returned HTTP " + res.status);
   const data = await res.json();
-  if (!data || !Number.isFinite(Number(data.price))) throw new Error("Proxy did not return a valid price.");
-  return { price: Number(data.price), change: Number(data.change) || 0, volume: Number(data.volume) || 0, timestamp: Number(data.timestamp) || Date.now(), source: data.source || "live" };
+  // Accept either the app's normalized quote or Finnhub's native quote shape.
+  const rawPrice = data && (data.price !== undefined ? data.price : data.c);
+  if (!data || !Number.isFinite(Number(rawPrice)) || Number(rawPrice) <= 0) throw new Error("Proxy did not return a valid price (expected price or Finnhub c field).");
+  let timestamp = Number(data.timestamp !== undefined ? data.timestamp : data.t) || Date.now();
+  if (timestamp > 0 && timestamp < 100000000000) timestamp *= 1000;
+  const change = data.change !== undefined ? data.change : (data.dp !== undefined ? data.dp : data.d);
+  return { price: Number(rawPrice), change: Number(change) || 0, volume: Number(data.volume) || 0, timestamp: timestamp, source: data.source || "Cloudflare Worker / Finnhub" };
 }
 async function fetchLiveCandlesFromProxy(symbol, tf) {
   const proxy = getProxyUrl();
@@ -1450,9 +1455,16 @@ async function fetchLiveCandlesFromProxy(symbol, tf) {
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/candles?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(tf || "1h"), {}, 10000);
   if (!res.ok) throw new Error("Proxy returned HTTP " + res.status);
   const data = await res.json();
-  const candles = data.candles || data;
-  if (!Array.isArray(candles) || !candles.length || !Number.isFinite(Number(candles[0].close))) throw new Error("Proxy did not return valid candles.");
-  return candles.map(function (c) { return { open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close), volume: Number(c.volume) || 0 }; });
+  let candles = data && data.candles ? data.candles : data;
+  // Accept normalized candle objects or Finnhub's {o,h,l,c,v,t} arrays.
+  if (candles && !Array.isArray(candles) && Array.isArray(candles.c)) {
+    const raw = candles;
+    candles = raw.c.map(function (close, i) { return { open: raw.o && raw.o[i], high: raw.h && raw.h[i], low: raw.l && raw.l[i], close: close, volume: raw.v && raw.v[i], time: raw.t && raw.t[i] }; });
+  }
+  if (!Array.isArray(candles) || !candles.length) throw new Error("Proxy did not return a candle list.");
+  const normalized = candles.map(function (c) { return { open: Number(c.open !== undefined ? c.open : c.o), high: Number(c.high !== undefined ? c.high : c.h), low: Number(c.low !== undefined ? c.low : c.l), close: Number(c.close !== undefined ? c.close : c.c), volume: Number(c.volume !== undefined ? c.volume : c.v) || 0 }; }).filter(function (c) { return Number.isFinite(c.close) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low); });
+  if (!normalized.length) throw new Error("Proxy candle format was not recognized.");
+  return normalized;
 }
 function quoteIsFresh(quote) { return quote && Date.now() - quote.timestamp <= 60000; }
 function getTradingPrice(symbol) {
@@ -1476,12 +1488,12 @@ function updateDataStatus() {
   } else {
     if (modeEl) modeEl.textContent = "Simulated (active)";
     if (statusEl) statusEl.textContent = "Simulated market: always open for practice. This is not a real market session, and prices are sample data, not live or delayed quotes.";
-    if (liveEl) liveEl.textContent = lastLiveTest ? "Live test passed for " + lastLiveTest.symbol + " at " + lastLiveTest.price + " (" + new Date(lastLiveTest.timestamp).toLocaleTimeString() + ") — live mode is NOT enabled yet, app is still simulated." : "Live data: NOT CONNECTED. App is running on simulated sample data.";
+    if (liveEl) liveEl.textContent = lastLiveTest ? "Worker test passed for " + lastLiveTest.symbol + " at " + lastLiveTest.price + " (" + new Date(lastLiveTest.timestamp).toLocaleTimeString() + ") — app remains in simulated mode until you choose paper-trading live mode." : "Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.";
   }
 }
 async function tryLiveData() {
   const proxy = getProxyUrl();
-  if (!proxy) { alert("Live data test: NOT CONNECTED.\n\nNo backend proxy URL is saved. Enter your own backend proxy URL (no API key) first, or stay on simulated data. See BACKEND_SETUP.md."); updateDataStatus(); return false; }
+  if (!proxy) { alert("No market-data Worker URL is available. App remains in simulated mode."); updateDataStatus(); return false; }
   try {
     const quote = await fetchLiveQuoteFromProxy("AAPL");
     liveQuotes["AAPL"] = quote;
@@ -1492,7 +1504,7 @@ async function tryLiveData() {
     return true;
   } catch (err) {
     document.getElementById("liveStatus").textContent = "Live data: NOT CONNECTED (" + err.message + "). App stays on simulated sample data.";
-    alert("Live data test: NOT CONNECTED.\n\n" + err.message + "\n\nNo live price was used. Check your backend proxy URL and that the backend is running with its server-side key, then try again. See BACKEND_SETUP.md.");
+    alert("Cloudflare Worker test did not pass.\n\n" + err.message + "\n\nNo live price was used. The app remains in simulated mode. You can retry after checking the Worker.");
     updateDataStatus(); return false;
   }
 }
