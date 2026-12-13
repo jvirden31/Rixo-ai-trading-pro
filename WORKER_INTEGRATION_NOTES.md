@@ -153,3 +153,40 @@ untouched):
 Options for stock candles remain: run quotes-only (stock charts show
 unavailable), add a free candle source as a second Worker secret, or pay
 Finnhub only after confirming which plan unlocks candles.
+
+## Twelve Data stock candles — built Dec 13, 2026 (pending key + deploy)
+
+Hbk approved Twelve Data for stock candles (free Basic plan). Built and
+tested locally only; NOT deployed and NOT pushed yet.
+
+- New Worker file (local): `rixo-market-api-worker-twelvedata.js`, based on
+  the deployed Kraken file. Stock candles (AAPL, NVDA, TSLA, SPY, QQQ, DIA,
+  IWM, GLD) and EURUSD candles route to Twelve Data
+  `GET https://api.twelvedata.com/time_series` (interval map 1m→1min,
+  5m→5min, 15m→15min, 1h→1h, 4h→4h, 1d/1D→1day; EURUSD symbol `EUR/USD`;
+  `outputsize=100`, `timezone=UTC`). Response normalized to the existing
+  shape `{candles:[{time,open,high,low,close,volume}] ascending, source:
+  "Twelve Data"}`, time in ms epoch.
+- Secret name: `TWELVE_DATA_API_KEY` (Cloudflare Worker secret, added by
+  Hbk himself — never in chat, never in code). If the secret is missing,
+  stock/forex candles return 503 `{"error":"Twelve Data not configured"}`
+  and everything else is unaffected, so deploying before the secret is
+  added breaks nothing new.
+- Twelve Data errors (error body or non-200) return 502
+  `{"error":"Twelve Data request failed: <code/message>"}` — clear and
+  honest, never sample data.
+- In-Worker cache ~60s per symbol+interval, successes only (free plan:
+  8 credits/min, 800/day).
+- `/health` adds `twelveDataConfigured` boolean (presence only).
+- Untouched: Finnhub stock/forex quotes, Kraken BTC/ETH quotes+candles,
+  CORS, symbol/timeframe validation, Worker URL, account data, safeguards.
+- Frontend: chart unavailable line 2 now "Live quote still works —
+  candles unavailable right now."; below-chart note is dynamic
+  (`chartDataNotice`) — simulated keeps the sample-data wording, live
+  reads "Live chart via Cloudflare Worker (Kraken crypto, Twelve Data
+  stock candles). Sample candles are never shown as live."
+  Service-worker cache v10→v11.
+
+Remaining: Hbk signs up for Twelve Data free, adds `TWELVE_DATA_API_KEY`
+secret in Cloudflare, deploy the new Worker file, live-test stock candles
+(all timeframes) + Kraken/quote regression, then push frontend (v11).

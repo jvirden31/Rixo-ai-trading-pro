@@ -203,7 +203,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <button class="secondary" onclick="advanceMarket()">Next candle ▶</button>
     <button class="secondary" onclick="scrollChart(-10)">Latest ▶</button>
   </div>
-  <p class="notice">Chart prices are randomly generated sample data, not live market prices.</p>
+  <p class="notice" id="chartDataNotice">Chart prices are randomly generated sample data, not live market prices.</p>
 
   <h2>Quick Trade</h2>
   <label class="label" for="tradeAsset">Asset</label>
@@ -1499,6 +1499,7 @@ function updateDataStatus() {
   const liveEl = document.getElementById("liveStatus");
   const proxyEl = document.getElementById("proxyUrl");
   const sampleEl = document.getElementById("samplePriceNotice");
+  const chartNoticeEl = document.getElementById("chartDataNotice");
   if (proxyEl && document.activeElement !== proxyEl) proxyEl.value = getProxyUrl();
   const freshCount = Object.keys(liveQuotes).filter(function (sym) { return quoteIsFresh(liveQuotes[sym]); }).length;
   const errorSymbols = Object.keys(liveQuoteErrors);
@@ -1510,10 +1511,12 @@ function updateDataStatus() {
       ? "Live mode: " + freshCount + " fresh quote(s) via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Paper trading only — trades use only fresh live quotes; stale or missing quotes are rejected, never replaced with sample prices."
       : "Live mode selected, but no fresh quotes are available. Trades are rejected until live data is refreshed successfully. Sample prices are not used in live mode.";
     if (sampleEl) sampleEl.textContent = "Live prices via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Any symbol that could not be fetched is marked unavailable — sample prices are never shown as live. Paper trading only.";
+    if (chartNoticeEl) chartNoticeEl.textContent = "Live chart via Cloudflare Worker (Kraken crypto, Twelve Data stock candles). Sample candles are never shown as live.";
   } else {
     if (modeEl) modeEl.textContent = "Simulated (active)";
     if (statusEl) statusEl.textContent = "Simulated market: always open for practice. This is not a real market session, and prices below are sample data, not live or delayed quotes.";
     if (sampleEl) sampleEl.textContent = "Illustrative sample prices. These update locally only and are not live quotes.";
+    if (chartNoticeEl) chartNoticeEl.textContent = "Chart prices are randomly generated sample data, not live market prices.";
   }
   if (!liveEl) return;
   if (liveConnection.state === "checking") {
@@ -1862,7 +1865,7 @@ function drawChart() {
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = "#958ba4"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
     ctx.fillText("Live candles unavailable for " + symbol + ".", w / 2, h / 2 - 22);
-    ctx.fillText(symbol === "BTC" || symbol === "ETH" ? "Refresh live data, or switch to Simulated mode." : "Finnhub plan restriction — live quotes still work.", w / 2, h / 2);
+    ctx.fillText(symbol === "BTC" || symbol === "ETH" ? "Refresh live data, or switch to Simulated mode." : "Live quote still works — candles unavailable right now.", w / 2, h / 2);
     ctx.fillText("Sample candles are not shown as live.", w / 2, h / 2 + 22);
     ctx.textAlign = "left";
     return;
