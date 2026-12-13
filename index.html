@@ -279,7 +279,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <div id="liveStatus" class="notice">Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.</div>
     <div id="liveSetup" class="notice" style="display:none"></div>
   </div>
-  <p class="notice">Illustrative sample prices. These update locally only and are not live quotes.</p>
+  <p class="notice" id="samplePriceNotice">Illustrative sample prices. These update locally only and are not live quotes.</p>
   <div class="chips" id="marketFilters">
     <button class="chip active" onclick="setMarketFilter('all',this)">All</button>
     <button class="chip" onclick="setMarketFilter('stock',this)">Stocks</button>
@@ -751,7 +751,7 @@ function renderMarkets() {
       const quote = liveQuotes[symbol];
       const divLive = document.createElement("div"); divLive.className = "asset row";
       if (!quote) {
-        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · Live price unavailable</small></div><div style="text-align:right"><strong>—</strong></div>';
+        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · Live price unavailable' + (liveQuoteErrors[symbol] ? ' (' + liveQuoteErrors[symbol] + ')' : '') + '</small></div><div style="text-align:right"><strong>—</strong></div>';
       } else {
         divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + (quote.source || "live") + ' · Vol ' + (quote.volume || 0).toLocaleString() + ' · ' + new Date(quote.timestamp).toLocaleTimeString() + '</small></div>' +
           '<div style="text-align:right"><strong>' + fmtPrice(symbol, quote.price) + '</strong><small class="' + (quote.change >= 0 ? "green" : "red") + '">' + (quote.change >= 0 ? "+" : "") + quote.change.toFixed(2) + '%</small></div>';
@@ -1417,7 +1417,19 @@ let liveQuotes = {};   // symbol -> {price, change, volume, timestamp, source}
 let liveCandles = {};  // symbol -> [{open,high,low,close,volume}]
 let forceSimulatedScan = false;
 let lastLiveTest = null; // {timestamp, symbol, price} from the most recent successful proxy test, in-memory only
+let liveConnection = { state: "unchecked", reason: "", checkedAt: null }; // unchecked | checking | connected | failed
+let lastLiveRefreshAt = null; // Date.now() of the most recent quote fetch round that got at least one quote
+let liveQuoteErrors = {}; // symbol -> error message from the most recent fetch attempt for that symbol
 function getProxyUrl() { try { return (localStorage.getItem(PROXY_URL_KEY) || DEFAULT_PROXY_URL).trim(); } catch (e) { return DEFAULT_PROXY_URL; } }
+function ensureProxyUrlSaved() {
+  // First run (or cleared storage): persist the default Worker URL so the
+  // field is populated and the connection test has a saved URL to use.
+  // A user-saved different URL always wins and is never overwritten here.
+  try {
+    const saved = (localStorage.getItem(PROXY_URL_KEY) || "").trim();
+    if (!saved) localStorage.setItem(PROXY_URL_KEY, DEFAULT_PROXY_URL);
+  } catch (e) {}
+}
 function saveProxyUrl() {
   const url = document.getElementById("proxyUrl").value.trim();
   if (!url) { alert("Enter a backend proxy URL, or leave live data disconnected and use simulated data."); return; }
@@ -1426,8 +1438,10 @@ function saveProxyUrl() {
   }
   if (/api[_-]?key|token=|secret/i.test(url)) { alert("Proxy URL rejected: it looks like it contains a key or token. Keys must stay server-side only — the URL must contain no credentials."); return; }
   try { localStorage.setItem(PROXY_URL_KEY, url); } catch (e) {}
-  document.getElementById("liveStatus").textContent = "Proxy URL saved (URL only, no key). Live data is still NOT CONNECTED until a test succeeds — tap Test Live Connection.";
-  alert("Proxy URL saved. This is only a URL — no API key was entered or stored.");
+  liveConnection = { state: "unchecked", reason: "", checkedAt: null };
+  updateDataStatus();
+  alert("Proxy URL saved. This is only a URL — no API key was entered or stored. Testing the connection now.");
+  autoConnectLiveData();
 }
 async function fetchWithTimeout(url, options, ms) {
   const controller = new AbortController();
@@ -1479,52 +1493,165 @@ function updateDataStatus() {
   const statusEl = document.getElementById("marketStatusText");
   const liveEl = document.getElementById("liveStatus");
   const proxyEl = document.getElementById("proxyUrl");
+  const sampleEl = document.getElementById("samplePriceNotice");
   if (proxyEl && document.activeElement !== proxyEl) proxyEl.value = getProxyUrl();
+  const freshCount = Object.keys(liveQuotes).filter(function (sym) { return quoteIsFresh(liveQuotes[sym]); }).length;
+  const errorSymbols = Object.keys(liveQuoteErrors);
+  const errorNote = errorSymbols.length ? " Unavailable: " + errorSymbols.map(function (sym) { return sym + " (" + liveQuoteErrors[sym] + ")"; }).join("; ") + "." : "";
+  const refreshNote = lastLiveRefreshAt ? " Last refresh " + new Date(lastLiveRefreshAt).toLocaleTimeString() + "." : "";
   if (dataMode === "live") {
-    const freshCount = Object.keys(liveQuotes).filter(function (sym) { return quoteIsFresh(liveQuotes[sym]); }).length;
-    if (modeEl) modeEl.textContent = "Live (via backend proxy)";
-    if (statusEl) statusEl.textContent = freshCount > 0 ? "Live mode: " + freshCount + " fresh quote(s). Trades in live mode use only fresh live quotes — stale or missing quotes are rejected, never silently replaced with sample prices." : "Live mode selected, but no fresh quotes are available. Trades are rejected until live data is refreshed successfully.";
-    if (liveEl) liveEl.textContent = freshCount > 0 ? "Live data: CONNECTED via proxy (test passed, " + freshCount + " fresh quote(s)). This is still paper trading — no real order is ever sent." : "Live data: NOT CONNECTED / quotes stale. App will not trade on live data until a fresh quote is fetched.";
+    if (modeEl) modeEl.textContent = "Live (active)";
+    if (statusEl) statusEl.textContent = freshCount > 0
+      ? "Live mode: " + freshCount + " fresh quote(s) via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Paper trading only — trades use only fresh live quotes; stale or missing quotes are rejected, never replaced with sample prices."
+      : "Live mode selected, but no fresh quotes are available. Trades are rejected until live data is refreshed successfully. Sample prices are not used in live mode.";
+    if (sampleEl) sampleEl.textContent = "Live prices via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Any symbol that could not be fetched is marked unavailable — sample prices are never shown as live. Paper trading only.";
   } else {
     if (modeEl) modeEl.textContent = "Simulated (active)";
-    if (statusEl) statusEl.textContent = "Simulated market: always open for practice. This is not a real market session, and prices are sample data, not live or delayed quotes.";
-    if (liveEl) liveEl.textContent = lastLiveTest ? "Worker test passed for " + lastLiveTest.symbol + " at " + lastLiveTest.price + " (" + new Date(lastLiveTest.timestamp).toLocaleTimeString() + ") — app remains in simulated mode until you choose paper-trading live mode." : "Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.";
+    if (statusEl) statusEl.textContent = "Simulated market: always open for practice. This is not a real market session, and prices below are sample data, not live or delayed quotes.";
+    if (sampleEl) sampleEl.textContent = "Illustrative sample prices. These update locally only and are not live quotes.";
   }
+  if (!liveEl) return;
+  if (liveConnection.state === "checking") {
+    liveEl.textContent = "Live data: checking connection to " + getProxyUrl() + " …";
+  } else if (liveConnection.state === "connected") {
+    liveEl.textContent = dataMode === "live"
+      ? "Live data: CONNECTED via Cloudflare Worker — Finnhub (stocks/forex), Kraken (crypto)." + refreshNote + errorNote + " Paper trading only — no real order is ever sent."
+      : "Live data: connection available — Worker verified" + (lastLiveTest ? " (" + lastLiveTest.symbol + " " + lastLiveTest.price + ")" : "") + ". App remains in simulated mode; tap Switch to Live Mode for live quotes." + errorNote;
+  } else if (liveConnection.state === "failed") {
+    liveEl.textContent = "Live data: NOT CONNECTED (" + liveConnection.reason + "). Showing simulated sample data, clearly labeled. Tap Test Live Connection to retry.";
+  } else {
+    liveEl.textContent = "Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.";
+  }
+}
+async function testWorkerConnection() {
+  // Silent connection test: Worker /health first, then one real quote (AAPL).
+  // Updates liveConnection + status UI. Returns the AAPL quote, or null on
+  // failure (reason stored in liveConnection.reason). Never alerts.
+  const proxy = getProxyUrl();
+  if (!proxy) {
+    liveConnection = { state: "failed", reason: "no proxy URL saved", checkedAt: Date.now() };
+    updateDataStatus();
+    return null;
+  }
+  liveConnection = { state: "checking", reason: "", checkedAt: null };
+  updateDataStatus();
+  try {
+    const healthRes = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/health", {}, 8000);
+    if (!healthRes.ok) throw new Error("Worker /health returned HTTP " + healthRes.status);
+    const health = await healthRes.json();
+    if (!health || health.status !== "ok") throw new Error("Worker /health did not report ok");
+    const quote = await fetchLiveQuoteFromProxy("AAPL");
+    liveQuotes["AAPL"] = quote;
+    delete liveQuoteErrors["AAPL"];
+    lastLiveTest = { timestamp: quote.timestamp, symbol: "AAPL", price: quote.price };
+    liveConnection = { state: "connected", reason: "", checkedAt: Date.now() };
+    updateDataStatus();
+    return quote;
+  } catch (err) {
+    liveConnection = { state: "failed", reason: err.message || "connection failed", checkedAt: Date.now() };
+    updateDataStatus();
+    return null;
+  }
+}
+async function fetchAllLiveQuotes() {
+  // Fetch a live quote for every Markets symbol plus candles for the chart
+  // asset. Successful quotes replace older ones; failures are recorded per
+  // symbol and never wipe a previously fetched good quote. No alerts.
+  let okCount = 0;
+  const errors = [];
+  for (const symbol of Object.keys(prices)) {
+    try {
+      liveQuotes[symbol] = await fetchLiveQuoteFromProxy(symbol);
+      delete liveQuoteErrors[symbol];
+      okCount++;
+    } catch (err) {
+      liveQuoteErrors[symbol] = err.message;
+      errors.push(symbol + ": " + err.message);
+    }
+  }
+  const chartSymbol = document.getElementById("chartAsset").value;
+  try {
+    liveCandles[chartSymbol] = await fetchLiveCandlesFromProxy(chartSymbol, chartTimeframe);
+  } catch (err) {
+    errors.push("candles (" + chartSymbol + "): " + err.message);
+  }
+  if (okCount > 0) lastLiveRefreshAt = Date.now();
+  return { okCount: okCount, errors: errors };
+}
+async function autoConnectLiveData() {
+  // On load (and after saving a new proxy URL): save the default Worker URL
+  // if none is saved, test the connection, and auto-enable live mode unless
+  // the user explicitly saved simulated mode. Any failure leaves/returns the
+  // app to simulated sample data with NOT CONNECTED status and the reason —
+  // sample prices are never presented as live.
+  ensureProxyUrlSaved();
+  updateDataStatus();
+  let savedMode = null;
+  try { savedMode = localStorage.getItem(DATA_MODE_KEY); } catch (e) {}
+  const quote = await testWorkerConnection();
+  if (!quote) {
+    if (dataMode === "live") {
+      // Saved live preference could not be honored this session; fall back to
+      // simulated in memory (saved preference kept, so next load retries).
+      dataMode = "simulated";
+      updateDataStatus(); renderMarkets(); drawChart();
+    }
+    return false;
+  }
+  if (savedMode === "simulated") {
+    // Respect the explicit choice: URL populated + connection verified, but
+    // stay simulated until he taps Switch to Live Mode.
+    updateDataStatus(); renderMarkets();
+    return true;
+  }
+  const result = await fetchAllLiveQuotes();
+  if (result.okCount === 0) {
+    liveConnection = { state: "failed", reason: "connected to Worker but no live quotes were returned", checkedAt: Date.now() };
+    dataMode = "simulated";
+    updateDataStatus(); renderMarkets(); drawChart();
+    return false;
+  }
+  dataMode = "live";
+  try { localStorage.setItem(DATA_MODE_KEY, "live"); } catch (e) {}
+  checkOrders();
+  updateDataStatus(); renderMarkets(); drawChart(); render();
+  return true;
 }
 async function tryLiveData() {
   const proxy = getProxyUrl();
   if (!proxy) { alert("No market-data Worker URL is available. App remains in simulated mode."); updateDataStatus(); return false; }
-  try {
-    const quote = await fetchLiveQuoteFromProxy("AAPL");
-    liveQuotes["AAPL"] = quote;
-    lastLiveTest = { timestamp: quote.timestamp, symbol: "AAPL", price: quote.price };
-    document.getElementById("liveStatus").textContent = "Live test succeeded for AAPL: " + quote.price + " (" + (quote.source || "live") + ", " + new Date(quote.timestamp).toLocaleString() + "). Live mode is still not enabled until you tap Switch to Live Mode — and trading remains paper only.";
+  const quote = await testWorkerConnection();
+  if (quote) {
     alert("Live test succeeded for AAPL at " + quote.price + " (" + (quote.source || "live") + ").\n\nThis was a test through your backend proxy. It does not enable live trading, and no real order was sent.");
     updateDataStatus(); renderMarkets();
     return true;
-  } catch (err) {
-    document.getElementById("liveStatus").textContent = "Live data: NOT CONNECTED (" + err.message + "). App stays on simulated sample data.";
-    alert("Cloudflare Worker test did not pass.\n\n" + err.message + "\n\nNo live price was used. The app remains in simulated mode. You can retry after checking the Worker.");
-    updateDataStatus(); return false;
   }
+  alert("Cloudflare Worker test did not pass.\n\n" + liveConnection.reason + "\n\nNo live price was used. The app remains in simulated mode. You can retry after checking the Worker.");
+  updateDataStatus();
+  return false;
 }
 async function enableLiveMode() {
-  const ok = await tryLiveData();
-  if (!ok) { alert("Live mode was NOT enabled. Fix the backend connection first, or stay on simulated data."); return; }
+  const quote = await testWorkerConnection();
+  if (!quote) { alert("Live mode was NOT enabled (" + liveConnection.reason + "). Fix the backend connection first, or stay on simulated data."); updateDataStatus(); return; }
+  const result = await fetchAllLiveQuotes();
+  if (result.okCount === 0) { alert("Live mode was NOT enabled: connected to the Worker but no live quotes were returned. The app remains in simulated mode."); updateDataStatus(); return; }
   dataMode = "live";
   try { localStorage.setItem(DATA_MODE_KEY, "live"); } catch (e) {}
-  updateDataStatus(); renderMarkets(); drawChart();
-  alert("Live mode enabled (paper trading only).\n\nTrades will now use only fresh live quotes. Stale or missing quotes will be rejected, not replaced with sample prices. Sample-market advance is disabled in live mode.");
+  checkOrders();
+  updateDataStatus(); renderMarkets(); drawChart(); render();
+  alert("Live mode enabled (paper trading only).\n\n" + result.okCount + " live quote(s) fetched" + (result.errors.length ? ".\nUnavailable: " + result.errors.join("; ") : "") + ".\n\nTrades will now use only fresh live quotes. Stale or missing quotes will be rejected, not replaced with sample prices. Sample-market advance is disabled in live mode.");
 }
 async function refreshLiveData() {
   if (!getProxyUrl()) { alert("No backend proxy URL is saved. Save a proxy URL first, or stay on simulated data."); return; }
-  let okCount = 0, errors = [];
-  for (const symbol of Object.keys(prices)) {
-    try { liveQuotes[symbol] = await fetchLiveQuoteFromProxy(symbol); okCount++; } catch (err) { errors.push(symbol + ": " + err.message); }
+  const result = await fetchAllLiveQuotes();
+  if (result.okCount > 0) {
+    liveConnection = { state: "connected", reason: "", checkedAt: Date.now() };
+    checkOrders();
+  } else if (liveConnection.state !== "connected") {
+    liveConnection = { state: "failed", reason: result.errors[0] || "no live quotes returned", checkedAt: Date.now() };
   }
-  try { liveCandles[document.getElementById("chartAsset").value] = await fetchLiveCandlesFromProxy(document.getElementById("chartAsset").value, chartTimeframe); } catch (err) { errors.push("candles: " + err.message); }
-  if (okCount > 0) { checkOrders(); updateDataStatus(); renderMarkets(); drawChart(); render(); }
-  alert("Live refresh: " + okCount + " quote(s) fetched." + (errors.length ? "\nErrors: " + errors.join("; ") : "") + "\n\nThis is still paper trading — no real order was sent.");
+  updateDataStatus(); renderMarkets(); drawChart(); render();
+  alert("Live refresh: " + result.okCount + " quote(s) fetched" + (lastLiveRefreshAt ? " at " + new Date(lastLiveRefreshAt).toLocaleTimeString() : "") + "." + (result.errors.length ? "\nUnavailable: " + result.errors.join("; ") : "") + "\n\nThis is still paper trading — no real order was sent.");
   updateDataStatus();
 }
 async function onChartAssetChange() {
@@ -1854,12 +1981,14 @@ function updateProPortfolio(){
 }
 render();
 if (!state.equityHistory.length) recordEquity();
+ensureProxyUrlSaved();
 updateDataStatus();
 updateOfflineStatus();
 window.addEventListener("online", updateOfflineStatus);
 window.addEventListener("offline", updateOfflineStatus);
 drawChart();
 drawPortfolioChart();
+autoConnectLiveData();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   window.addEventListener("load", function () {
     navigator.serviceWorker.register("service-worker.js").catch(function () {});

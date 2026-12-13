@@ -53,3 +53,43 @@ Update applied on top of Phase 7. No rebuild. Only `index.html` and
   live quotes; charts will show the unavailable message until the Finnhub
   candle issue is fixed.
 - Confirm an existing saved account still loads after the update.
+
+## Frontend auto-connect — Dec 13, 2026
+
+Problem: after the Worker went live, the app on the phone still showed
+"Simulated (active)", a blank proxy URL field, and "Live Data: NOT
+CONNECTED" with sample prices, because nothing auto-saved the URL, nothing
+auto-tested the connection, and live mode required two manual taps.
+
+Frontend-only fix in `index.html` (Worker untouched, no rebuild):
+
+- On load, if no proxy URL is saved, the default Worker URL is saved to
+  localStorage (`rixo_proxy_url_v1`) and shown in the field. A user-saved
+  different URL still wins.
+- On load, the app automatically tests the connection: `GET /health`, then
+  a live AAPL quote. Status shows checking → connected, or NOT CONNECTED
+  with the reason.
+- If the test succeeds and the user has not explicitly saved simulated
+  mode, live mode enables automatically and quotes are fetched for all
+  Markets symbols (AAPL, NVDA, TSLA, BTC, ETH, EURUSD) plus chart candles.
+  A saved simulated preference is respected: URL populated and connection
+  verified, but the app stays simulated until Switch to Live Mode is tapped.
+- Status now shows the actual sources (Finnhub stocks/forex, Kraken
+  crypto), last refresh time, and per-symbol unavailable reasons. The
+  "Illustrative sample prices" notice switches to live wording in live
+  mode; sample labels remain wherever simulated data is shown.
+- Refresh Live Data re-fetches all quotes + chart candles, updates prices,
+  status, and last-refresh time, and reports per-symbol failures without
+  wiping previously fetched good quotes.
+- Any connection failure leaves/returns the app to simulated sample data,
+  clearly labeled, with NOT CONNECTED status and the reason. Sample prices
+  are never displayed as live.
+- Manual Test Live Connection / Switch to Live Mode / Use Simulated Data /
+  Save Proxy URL still work; saving a new URL re-tests automatically.
+- Service-worker cache bumped `rixo-pro-v8` → `rixo-pro-v9`.
+
+Unchanged: six tabs, account data + `rixo_ai_trading_pro_v1`, $300 start,
+design, charts, paper-trading safeguards (stale-quote rejection, order
+confirmations, sample advance disabled in live mode). Stock candles still
+return Finnhub 403 (Premium), so stock charts show unavailable in live
+mode; BTC/ETH quotes and candles work via Kraken.
