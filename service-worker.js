@@ -1,6 +1,10 @@
 /* RIXO AI Trading PRO — offline cache for the simulation app shell.
-   This does not fetch live prices, connect to a broker, or send any trade. */
-const CACHE_NAME = "rixo-pro-v9";
+   Only same-origin app-shell requests are handled here. Cross-origin
+   requests (the Cloudflare Worker market-data API) bypass the service
+   worker entirely: they go straight to the network and are never cached,
+   so a live quote can never be served stale from cache.
+   This does not connect to a broker or send any trade. */
+const CACHE_NAME = "rixo-pro-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -25,13 +29,27 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  // Cross-origin (e.g. the Worker market-data API): do not intercept.
+  // Returning without respondWith sends the request straight to the
+  // network; the response is never stored in any cache.
+  if (url.origin !== self.location.origin) return;
+  // Same-origin app shell only: cache-first, then network + cache.
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      return cached || fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      if (cached) return cached;
+      return fetch(event.request).then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
         return response;
-      }).catch(() => caches.match("./index.html"));
+      }).catch((err) => {
+        // Offline fallback is for page navigations only. Never return
+        // index.html HTML for an asset or API request.
+        if (event.request.mode === "navigate") return caches.match("./index.html");
+        throw err;
+      });
     })
   );
 });

@@ -93,3 +93,63 @@ design, charts, paper-trading safeguards (stale-quote rejection, order
 confirmations, sample advance disabled in live mode). Stock candles still
 return Finnhub 403 (Premium), so stock charts show unavailable in live
 mode; BTC/ETH quotes and candles work via Kraken.
+
+## Service-worker cache-poisoning fix — Dec 13, 2026
+
+Root cause of "Live mode selected, but no fresh quotes are available" on
+the phone: the service worker intercepted ALL GET requests, including
+cross-origin Worker API calls, and served them cache-first with
+`caches.match(event.request, { ignoreSearch: true })`, storing every
+response. The first quote fetched (the AAPL connection-test quote) was
+cached, and every later `/api/quote?symbol=BTC|ETH|NVDA|...` matched that
+same entry because the query string was ignored. All six symbols showed
+identical stale AAPL values, so every quote failed the 60-second freshness
+check and Refresh Live Data changed nothing. `/health` and candles were
+cached the same way, and failed API fetches fell back to index.html HTML.
+The Worker, CORS, parsing, and timestamps were all correct; jsdom tests
+passed because jsdom runs no service worker.
+
+Fix (frontend only, Worker untouched):
+- `service-worker.js` now handles same-origin GET requests only (the app
+  shell). Cross-origin requests return without `respondWith`, so Worker
+  API calls go straight to the network and are never cached. The offline
+  index.html fallback applies to page navigations only, never to asset or
+  API requests.
+- Cache bumped `rixo-pro-v9` → `rixo-pro-v10`; activation deletes all other
+  caches, purging the poisoned v9 cache including the cached API
+  responses. `skipWaiting`/`clients.claim` kept.
+- `index.html`: `fetchWithTimeout` adds `cache: "no-store"` to cross-origin
+  API fetches (health, quote, candles) as belt-and-braces against the HTTP
+  cache. No parsing, freshness, or trading logic changed.
+
+Unchanged: six tabs, account data + `rixo_ai_trading_pro_v1`, $300 start,
+design, charts, paper-trading safeguards (stale-quote rejection NOT
+weakened), Worker URL and Worker code.
+
+## Stock candle 502 — root cause + clearer message (Dec 13, 2026)
+
+Live refresh reported "6 quotes fetched successfully, but AAPL candles
+return Proxy HTTP 502". Investigated independently of quote fetching:
+
+- `/api/candles` for AAPL/NVDA/TSLA returns HTTP 502 with body
+  `{"error":"Finnhub request failed: 403"}` at every timeframe. The Worker
+  wraps any upstream Finnhub failure as a 502, so the 502 is the Worker's
+  wrapper, not a Worker bug: the underlying cause is Finnhub's Premium
+  restriction on `/stock/candle` (the free key gets 403). EURUSD quote is
+  the same story (forex is Premium; 502 wrapping Finnhub 403).
+- BTC/ETH candles are unaffected: 100 candles each at all six timeframes
+  (1m/5m/15m/1h/4h/1d) via Kraken. Live stock quotes still work via
+  Finnhub; crypto quotes via Kraken.
+
+Frontend-only change (Worker, URL, secret, account data, and safeguards
+untouched):
+- Quote/candle fetch errors now include the upstream reason from the
+  response body, e.g. "Proxy returned HTTP 502 (Finnhub request
+  failed: 403)", instead of a bare status code.
+- The live chart's unavailable message now names the symbol and, for
+  stock/forex symbols, states the Finnhub plan restriction while noting
+  live quotes still work. Sample candles are never shown as live.
+
+Options for stock candles remain: run quotes-only (stock charts show
+unavailable), add a free candle source as a second Worker secret, or pay
+Finnhub only after confirming which plan unlocks candles.

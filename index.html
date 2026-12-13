@@ -1446,14 +1446,19 @@ function saveProxyUrl() {
 async function fetchWithTimeout(url, options, ms) {
   const controller = new AbortController();
   const timer = setTimeout(function () { controller.abort(); }, ms || 8000);
-  try { return await fetch(url, Object.assign({}, options || {}, { signal: controller.signal })); }
+  const opts = Object.assign({}, options || {});
+  // Market-data API calls must never be served from any cache: a cached
+  // quote is a stale quote. The service worker bypasses cross-origin
+  // requests entirely; this also keeps the HTTP cache out of it.
+  try { if (new URL(url, window.location.href).origin !== window.location.origin && !opts.cache) opts.cache = "no-store"; } catch (e) {}
+  try { return await fetch(url, Object.assign(opts, { signal: controller.signal })); }
   finally { clearTimeout(timer); }
 }
 async function fetchLiveQuoteFromProxy(symbol) {
   const proxy = getProxyUrl();
   if (!proxy) return null;
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/quote?symbol=" + encodeURIComponent(symbol), {}, 8000);
-  if (!res.ok) throw new Error("Proxy returned HTTP " + res.status);
+  if (!res.ok) { let detail = ""; try { const errBody = await res.json(); if (errBody && errBody.error) detail = " (" + errBody.error + ")"; } catch (e) {} throw new Error("Proxy returned HTTP " + res.status + detail); }
   const data = await res.json();
   // Accept either the app's normalized quote or Finnhub's native quote shape.
   const rawPrice = data && (data.price !== undefined ? data.price : data.c);
@@ -1467,7 +1472,7 @@ async function fetchLiveCandlesFromProxy(symbol, tf) {
   const proxy = getProxyUrl();
   if (!proxy) return null;
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/candles?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(tf || "1h"), {}, 10000);
-  if (!res.ok) throw new Error("Proxy returned HTTP " + res.status);
+  if (!res.ok) { let detail = ""; try { const errBody = await res.json(); if (errBody && errBody.error) detail = " (" + errBody.error + ")"; } catch (e) {} throw new Error("Proxy returned HTTP " + res.status + detail); }
   const data = await res.json();
   let candles = data && data.candles ? data.candles : data;
   // Accept normalized candle objects or Finnhub's {o,h,l,c,v,t} arrays.
@@ -1855,9 +1860,11 @@ function drawChart() {
   // Phase 6: in live mode, show live candles only. If none are available, show an unavailable message — never a sample chart disguised as live.
   if (dataMode === "live" && (!liveCandles[symbol] || !liveCandles[symbol].length)) {
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#958ba4"; ctx.font = "13px sans-serif";
-    ctx.fillText("Live candles unavailable.", 12, h / 2 - 10);
-    ctx.fillText("Refresh live data, or switch to Simulated mode.", 12, h / 2 + 12);
+    ctx.fillStyle = "#958ba4"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Live candles unavailable for " + symbol + ".", w / 2, h / 2 - 22);
+    ctx.fillText(symbol === "BTC" || symbol === "ETH" ? "Refresh live data, or switch to Simulated mode." : "Finnhub plan restriction — live quotes still work.", w / 2, h / 2);
+    ctx.fillText("Sample candles are not shown as live.", w / 2, h / 2 + 22);
+    ctx.textAlign = "left";
     return;
   }
   const all = dataMode === "live" ? liveCandles[symbol] : timeframeCandles(symbol,chartTimeframe);
