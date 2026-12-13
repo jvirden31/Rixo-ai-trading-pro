@@ -1508,10 +1508,10 @@ function updateDataStatus() {
   if (dataMode === "live") {
     if (modeEl) modeEl.textContent = "Live (active)";
     if (statusEl) statusEl.textContent = freshCount > 0
-      ? "Live mode: " + freshCount + " fresh quote(s) via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Paper trading only — trades use only fresh live quotes; stale or missing quotes are rejected, never replaced with sample prices."
+      ? "Live mode: " + freshCount + " fresh quote(s) via Cloudflare Worker (Finnhub stock quotes, Twelve Data candles + EURUSD, Kraken crypto). Paper trading only — trades use only fresh live quotes; stale or missing quotes are rejected, never replaced with sample prices."
       : "Live mode selected, but no fresh quotes are available. Trades are rejected until live data is refreshed successfully. Sample prices are not used in live mode.";
-    if (sampleEl) sampleEl.textContent = "Live prices via Cloudflare Worker (Finnhub stocks/forex, Kraken crypto). Any symbol that could not be fetched is marked unavailable — sample prices are never shown as live. Paper trading only.";
-    if (chartNoticeEl) chartNoticeEl.textContent = "Live chart via Cloudflare Worker (Kraken crypto, Twelve Data stock candles). Sample candles are never shown as live.";
+    if (sampleEl) sampleEl.textContent = "Live prices via Cloudflare Worker (Finnhub stock quotes, Twelve Data candles + EURUSD, Kraken crypto). Any symbol that could not be fetched is marked unavailable — sample prices are never shown as live. Paper trading only.";
+    if (chartNoticeEl) chartNoticeEl.textContent = "Live chart via Cloudflare Worker (Kraken crypto, Twelve Data stock/forex candles). Sample candles are never shown as live.";
   } else {
     if (modeEl) modeEl.textContent = "Simulated (active)";
     if (statusEl) statusEl.textContent = "Simulated market: always open for practice. This is not a real market session, and prices below are sample data, not live or delayed quotes.";
@@ -1523,7 +1523,7 @@ function updateDataStatus() {
     liveEl.textContent = "Live data: checking connection to " + getProxyUrl() + " …";
   } else if (liveConnection.state === "connected") {
     liveEl.textContent = dataMode === "live"
-      ? "Live data: CONNECTED via Cloudflare Worker — Finnhub (stocks/forex), Kraken (crypto)." + refreshNote + errorNote + " Paper trading only — no real order is ever sent."
+      ? "Live data: CONNECTED via Cloudflare Worker — Finnhub (stock quotes), Twelve Data (candles + EURUSD), Kraken (crypto)." + refreshNote + errorNote + " Paper trading only — no real order is ever sent."
       : "Live data: connection available — Worker verified" + (lastLiveTest ? " (" + lastLiveTest.symbol + " " + lastLiveTest.price + ")" : "") + ". App remains in simulated mode; tap Switch to Live Mode for live quotes." + errorNote;
   } else if (liveConnection.state === "failed") {
     liveEl.textContent = "Live data: NOT CONNECTED (" + liveConnection.reason + "). Showing simulated sample data, clearly labeled. Tap Test Live Connection to retry.";

@@ -190,3 +190,32 @@ tested locally only; NOT deployed and NOT pushed yet.
 Remaining: Hbk signs up for Twelve Data free, adds `TWELVE_DATA_API_KEY`
 secret in Cloudflare, deploy the new Worker file, live-test stock candles
 (all timeframes) + Kraken/quote regression, then push frontend (v11).
+
+## EURUSD quote via Twelve Data — built Dec 13, 2026 (pending deploy + push)
+
+Hbk approved moving the EURUSD quote to Twelve Data too (it was the last
+unavailable item: Finnhub `/forex/rates` 403s on the free plan). Built and
+tested locally only; NOT deployed and NOT pushed yet.
+
+- Worker (`rixo-market-api-worker-twelvedata.js`): forex quote
+  (EURUSD / EUR/USD) now routes to Twelve Data
+  `GET https://api.twelvedata.com/quote?symbol=EUR/USD` with the existing
+  `TWELVE_DATA_API_KEY` secret. Normalized to the existing quote shape
+  `{price, change, volume:0, timestamp (ms epoch), source:"Twelve Data"}`
+  from `close` / `percent_change` / `timestamp` (unix seconds).
+- Successes cached ~60s (separate `EUR/USD|quote` cache key) for the free
+  plan's 8 credits/min. Missing secret → 503
+  `{"error":"Twelve Data not configured"}`; upstream error body or
+  non-200 → 502 `{"error":"Twelve Data request failed: <code> <message>"}`;
+  invalid/missing price or timestamp → 502 with reason. Never sample data.
+- Untouched: Finnhub stock quotes, Kraken BTC/ETH quotes+candles, Twelve
+  Data stock/forex candles, CORS, validation, `/health`, Worker URL,
+  account data, safeguards.
+- Frontend: live source wording now "Finnhub stock quotes, Twelve Data
+  candles + EURUSD, Kraken crypto" (live-mode line, CONNECTED line,
+  sample-price notice); chart note says Twelve Data stock/forex candles.
+  Service-worker cache v11→v12.
+
+Remaining: deploy the updated Worker file (secrets already in place),
+live-test EURUSD quote + stock/crypto regression, push frontend (v12),
+Hbk close/reopens the app once so v12 activates.
