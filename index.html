@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#09070f">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
 <meta name="description" content="RIXO AI Trading PRO — paper-trading dashboard. Live market data via Cloudflare Worker when connected; simulated sample data otherwise. No broker connection, no real orders.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -160,6 +162,19 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .signal-sell { color: #ff5577; font-weight: bold; }
 .signal-hold { color: #a855f7; font-weight: bold; }
 .order-item { border-bottom: 1px solid #30283a; padding: 12px 0; font-size: 13px; }
+/* Phase 8 mobile polish */
+body { overflow-x: hidden; }
+.chip { min-height: 44px; padding: 11px 14px; }
+.secondary { min-height: 44px; }
+.range-btn { min-height: 44px; }
+.tab { min-height: 52px; }
+input, select, textarea { font-size: 16px; min-height: 44px; }
+.opt-table button { min-height: 40px; }
+.alert-banner { background: #2a1740; border: 1px solid var(--purple); border-radius: 12px; padding: 13px 15px; margin-bottom: 14px; font-size: 14px; }
+.watch-chip { display: inline-flex; align-items: center; gap: 8px; }
+.watch-chip button { background: transparent; border: 0; color: var(--red); font-size: 16px; min-height: 44px; min-width: 32px; cursor: pointer; }
+.fresh { color: var(--green); } .stale { color: var(--red); }
+.journal-note-input { min-height: 44px; }
 </style>
 </head>
 <body>
@@ -169,6 +184,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
   <div class="badge" id="offlineStatus">Online</div>
 </header>
 <main>
+<div id="alertBanner" class="alert-banner" style="display:none"></div>
 <!-- ================= HOME / PORTFOLIO ================= -->
 <section class="page active" id="home">
   <div class="balance">
@@ -189,6 +205,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <option value="AAPL">AAPL · Apple (Stock)</option>
     <option value="NVDA">NVDA · NVIDIA (Stock)</option>
     <option value="TSLA">TSLA · Tesla (Stock)</option>
+    <option value="SPY">SPY · SPDR S&P 500 ETF Trust (Stock)</option>
     <option value="BTC">BTC · Bitcoin (Crypto)</option>
     <option value="ETH">ETH · Ethereum (Crypto)</option>
     <option value="EURUSD">EUR/USD · Forex</option>
@@ -196,8 +213,11 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
   <div class="chips" id="timeframeChips"><button class="chip active" onclick="setTimeframe('1m',this)">1m</button><button class="chip" onclick="setTimeframe('5m',this)">5m</button><button class="chip" onclick="setTimeframe('15m',this)">15m</button><button class="chip" onclick="setTimeframe('1h',this)">1h</button><button class="chip" onclick="setTimeframe('4h',this)">4h</button><button class="chip" onclick="setTimeframe('1D',this)">1D</button></div>
   <div class="chips" id="indicatorChips"><button class="chip active" onclick="toggleIndicator('sma',this)">SMA 10</button><button class="chip" onclick="toggleIndicator('ema',this)">EMA 20</button><button class="chip" onclick="toggleIndicator('bands',this)">Bands</button></div>
   <div class="row"><span class="label">CANDLE ZOOM</span><div><button class="secondary" onclick="zoomChart(-8)">−</button> <button class="secondary" onclick="zoomChart(8)">+</button></div></div>
+  <div id="chartTitle" class="label" style="font-size:15px;color:var(--text,#eee);margin:6px 0 2px">AAPL · Apple</div>
   <div class="chart-box"><canvas id="chart"></canvas></div>
   <div id="candleInfo" class="notice">Tap a candle to see its open, high, low and close. Drag horizontally to scroll back through candles.</div>
+  <div id="chartStats" class="notice"></div>
+  <div class="chips"><button class="chip" id="measureBtn" onclick="toggleMeasureMode(this)">Measure % (tap 2 candles)</button><button class="chip" onclick="clearMeasure()">Clear measure</button></div>
   <div class="chart-actions">
     <button class="secondary" onclick="scrollChart(10)">◀ Earlier</button>
     <button class="secondary" onclick="advanceMarket()">Next candle ▶</button>
@@ -211,6 +231,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <option value="AAPL">AAPL · Apple</option>
     <option value="NVDA">NVDA · NVIDIA</option>
     <option value="TSLA">TSLA · Tesla</option>
+    <option value="SPY">SPY · SPDR S&P 500 ETF Trust</option>
     <option value="BTC">BTC · Bitcoin</option>
     <option value="ETH">ETH · Ethereum</option>
     <option value="EURUSD">EUR/USD · Forex</option>
@@ -238,7 +259,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     </select>
     <label class="label" for="orderAsset">Asset</label>
     <select id="orderAsset">
-      <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option>
+      <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&P 500 ETF Trust</option>
       <option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="EURUSD">EUR/USD · Forex</option>
     </select>
     <div id="orderAmountWrap"><label class="label" for="orderAmount">Dollar amount (limit buy only)</label>
@@ -278,6 +299,10 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <button class="secondary" onclick="showLiveDataSetup()">Live Data Setup Instructions</button>
     <div id="liveStatus" class="notice">Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.</div>
     <div id="liveSetup" class="notice" style="display:none"></div>
+    <div id="autoRefreshStatus" class="notice">Auto-refresh: off (simulated mode).</div>
+    <div id="providerStatus" class="notice"></div>
+    <button class="secondary" onclick="toggleDiagnostics()">Connection diagnostics</button>
+    <div id="diagnostics" class="notice" style="display:none"></div>
   </div>
   <p class="notice" id="samplePriceNotice">Illustrative sample prices. These update locally only and are not live quotes.</p>
   <div class="chips" id="marketFilters">
@@ -344,7 +369,16 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <div class="card"><div class="label">AVG LOSS</div><strong id="pfAvgLoss">$0.00</strong></div>
     <div class="card"><div class="label">PROFIT FACTOR</div><strong id="pfProfitFactor">—</strong></div>
     <div class="card"><div class="label">AVAILABLE BUYING POWER</div><strong id="pfBuyingPower">$300.00</strong></div>
+    <div class="card"><div class="label">WIN / LOSS TRADES</div><strong id="pfWinLoss">0 / 0</strong></div>
+    <div class="card"><div class="label">BEST / WORST TRADE</div><strong id="pfBestWorst">—</strong></div>
   </div>
+  <h2>Exportable Reports</h2>
+  <p class="notice">Download a CSV of closed simulated trades (with journal notes) or a JSON performance summary. Paper trading only; no API keys are included.</p>
+  <div class="trade-buttons">
+    <button class="secondary" onclick="exportTradesCsv()">Download trades CSV</button>
+    <button class="secondary" onclick="exportSummaryJson()">Download summary JSON</button>
+  </div>
+  <div id="reportResult" class="notice"></div>
   <h2>Transaction History</h2>
   <p class="notice">Simulated purchases, sales, and fees only.</p>
   <div id="transactionList"></div>
@@ -358,7 +392,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <p class="notice">This dashboard scores sample candles with transparent rules. It does not generate AI predictions, does not use live prices, and is not financial advice. Every score below shows exactly which indicators contributed to it.</p>
     <label class="label" for="aiAsset">Asset to analyse</label>
     <select id="aiAsset">
-      <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option>
+      <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&P 500 ETF Trust</option>
       <option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="EURUSD">EUR/USD · Forex</option>
     </select>
     <label class="label" for="aiTimeframe">Timeframe (illustrative aggregation)</label>
@@ -376,6 +410,35 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
     <button class="primary" onclick="scanMarket()">ANALYZE MARKET</button>
   </div>
   <p class="notice">This is rule-based educational analysis of sample candles. It is not a connected AI model, not a prediction of future prices, and not financial advice.</p>
+  <h2>Custom Watchlist</h2>
+  <div class="card">
+    <p class="notice">The scanner runs on your watchlist. Add any supported symbol (AAPL, NVDA, TSLA, SPY, QQQ, DIA, IWM, GLD, BTC, ETH, EURUSD). Saved on this device with your account.</p>
+    <div id="watchlistChips" class="chips"></div>
+    <label class="label" for="watchlistAdd">Add symbol</label>
+    <select id="watchlistAdd"></select>
+    <button class="primary" onclick="addWatchlistFromForm()">ADD TO WATCHLIST</button>
+    <div id="watchlistResult" class="notice"></div>
+  </div>
+  <h2>Price &amp; Signal Alerts</h2>
+  <div class="card">
+    <p class="notice">Alerts are checked on every live refresh and sample-market advance, and shown in-app (no push notifications). Price alerts fire once. Signal alerts fire when the rule-based signal changes. Rule-based signals are not predictions.</p>
+    <label class="label" for="alertSymbol">Symbol</label>
+    <select id="alertSymbol"></select>
+    <label class="label" for="alertType">Alert type</label>
+    <select id="alertType">
+      <option value="above">Price rises to / above</option>
+      <option value="below">Price falls to / below</option>
+      <option value="signal">Rule-based signal changes</option>
+    </select>
+    <label class="label" for="alertPrice">Price (for price alerts)</label>
+    <input id="alertPrice" type="number" min="0.0001" step="any" placeholder="e.g. 350">
+    <button class="primary" onclick="addAlertFromForm()">ADD ALERT</button>
+    <div id="alertResult" class="notice"></div>
+    <div id="alertList"></div>
+    <h2>Alert History</h2>
+    <div id="alertHistoryList"></div>
+  </div>
+  <div id="signalBreakdown"></div>
   <div class="card"><label class="label" for="scannerTimeframe">Scanner timeframe (illustrative)</label><select id="scannerTimeframe" onchange="scanMarket()"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1D</option></select></div><div id="scanResults"></div>
 </section>
 
@@ -432,6 +495,11 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
   <input id="importFile" type="file" accept=".json,application/json">
   <button class="primary" onclick="importAccountFromFile()">IMPORT SIMULATED ACCOUNT</button>
   <div id="importResult" class="notice"></div>
+  <div id="importPreview" class="detail-box" style="display:none"></div>
+  <h2>Automatic Restore Point</h2>
+  <p class="notice">Before any import or reset replaces your account, RIXO automatically saves a restore point on this device. Restore it here if an import or reset was a mistake.</p>
+  <div id="backupStatus" class="notice">No automatic restore point saved yet.</div>
+  <button class="secondary" onclick="restoreFromBackup()">RESTORE AUTOMATIC BACKUP</button>
   <div id="historyList"></div>
   <button class="secondary" onclick="resetAccount()">Reset simulated account</button>
   <p class="notice">Resetting clears this browser's locally stored simulation history. It does not affect any real account, because none is connected.</p>
@@ -454,8 +522,9 @@ const STORAGE_KEY = "rixo_ai_trading_pro_v1";
 const NOTE_KEY = "rixo_ai_trading_pro_note_v1";
 const RISK_SETTINGS_KEY = "rixo_ai_trading_pro_risk_v1"; // device-only risk preferences, never an API key
 
-const initialPrices = { AAPL: 225, NVDA: 180, TSLA: 350, BTC: 110000, ETH: 3900, EURUSD: 1.16 };
-const categories = { AAPL: "stock", NVDA: "stock", TSLA: "stock", BTC: "crypto", ETH: "crypto", EURUSD: "forex" };
+const initialPrices = { AAPL: 225, NVDA: 180, TSLA: 350, SPY: 600, BTC: 110000, ETH: 3900, EURUSD: 1.16 };
+const categories = { AAPL: "stock", NVDA: "stock", TSLA: "stock", SPY: "stock", BTC: "crypto", ETH: "crypto", EURUSD: "forex" };
+const assetNames = { AAPL: "Apple", NVDA: "NVIDIA", TSLA: "Tesla", SPY: "SPDR S&P 500 ETF Trust", BTC: "Bitcoin", ETH: "Ethereum", EURUSD: "Euro / US Dollar" };
 const categoryLabels = { stock: "Stock", crypto: "Crypto", forex: "Forex" };
 
 let prices = { ...initialPrices };
@@ -470,7 +539,7 @@ let chartTimeframe = '1m';
 let chartCount = 35;
 const activeIndicators = {sma:true,ema:false,bands:false};
 async function setTimeframe(tf, btn) { chartTimeframe=tf; chartOffset=0; document.querySelectorAll('#timeframeChips .chip').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');
-  if (dataMode === "live" && getProxyUrl()) { try { liveCandles[document.getElementById("chartAsset").value] = await fetchLiveCandlesFromProxy(document.getElementById("chartAsset").value, chartTimeframe); } catch (err) { /* drawChart shows the unavailable message */ } }
+  if (dataMode === "live" && getProxyUrl()) { try { liveCandles[document.getElementById("chartAsset").value] = await fetchCandlesCached(document.getElementById("chartAsset").value, chartTimeframe); } catch (err) { /* drawChart shows the unavailable message */ } }
   drawChart(); }
 function toggleIndicator(key, btn) {activeIndicators[key]=!activeIndicators[key];btn.classList.toggle('active',activeIndicators[key]);drawChart();}
 function zoomChart(delta) {chartCount=Math.max(12,Math.min(65,chartCount+delta));chartOffset=0;drawChart();}
@@ -516,15 +585,26 @@ function loadState() {
         equityHistory: Array.isArray(saved.equityHistory) ? saved.equityHistory.filter(function (pt) { return pt && Number.isFinite(Number(pt.equity)); }) : [],
         // Phase 5 migration: new fields default to empty — old cash, positions and history are untouched.
         orders: Array.isArray(saved.orders) ? saved.orders.filter(function (o) { return o && categories[o.symbol]; }) : [],
-        orderHistory: Array.isArray(saved.orderHistory) ? saved.orderHistory : []
+        orderHistory: Array.isArray(saved.orderHistory) ? saved.orderHistory : [],
+        // Phase 8 migration: watchlist/alerts default when absent — old saves load unchanged.
+        watchlist: Array.isArray(saved.watchlist) && saved.watchlist.length ? saved.watchlist.filter(function (sym) { return typeof sym === "string"; }) : ["AAPL", "NVDA", "TSLA", "BTC", "ETH", "EURUSD"],
+        alerts: Array.isArray(saved.alerts) ? saved.alerts.filter(function (a) { return a && typeof a === "object" && typeof a.symbol === "string"; }) : [],
+        alertHistory: Array.isArray(saved.alertHistory) ? saved.alertHistory.filter(function (a) { return a && typeof a === "object"; }) : []
       };
     }
   } catch (e) {}
-  return { cash: STARTING_CASH, positions: [], history: [], transactions: [], equityHistory: [], orders: [], orderHistory: [] };
+  return { cash: STARTING_CASH, positions: [], history: [], transactions: [], equityHistory: [], orders: [], orderHistory: [], watchlist: ["AAPL", "NVDA", "TSLA", "BTC", "ETH", "EURUSD"], alerts: [], alertHistory: [] };
 }
 function saveState() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
 function money(n) {
   return "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function escapeHtml(value) {
+  // Phase 8 security: every imported/user-supplied string rendered through
+  // innerHTML goes through here first (import files are untrusted input).
+  return String(value === null || value === undefined ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function fmtPrice(symbol, n) {
   return Number(n).toLocaleString("en-US", { maximumFractionDigits: symbol === "EURUSD" ? 4 : 2 });
@@ -533,7 +613,7 @@ function fmtPrice(symbol, n) {
 /* ================= SAMPLE CANDLES ================= */
 function makeCandles(symbol) {
   if (candles[symbol]) return candles[symbol];
-  let p = prices[symbol];
+  let p = prices[symbol] || SAMPLE_SEED_PRICES[symbol] || 100;
   let list = [];
   for (let i = 0; i < 70; i++) {
     let open = p;
@@ -571,6 +651,7 @@ function advanceMarket() {
   });
   // Phase 5: pending limit/stop/take-profit orders only fill when the sample market advances.
   checkOrders();
+  checkAlerts();
   recordEquity();
   render();
   drawChart();
@@ -731,7 +812,7 @@ function renderPositions() {
     const div = document.createElement("div");
     div.className = "trade";
     const name = pos.kind === "option" ? pos.optionType + " " + pos.symbol + " @" + pos.strike : pos.symbol;
-    div.innerHTML = '<div class="row"><strong>' + name + '</strong>' +
+    div.innerHTML = '<div class="row"><strong>' + escapeHtml(name) + '</strong>' +
       '<strong class="' + (unrealized >= 0 ? "green" : "red") + '">' + money(unrealized) + '</strong></div>' +
       '<div class="notice">Value ' + money(value) + ' · Cost ' + money(cost) + '</div>';
     const btn = document.createElement("button");
@@ -760,9 +841,9 @@ function renderMarkets() {
       const quote = liveQuotes[symbol];
       const divLive = document.createElement("div"); divLive.className = "asset row";
       if (!quote) {
-        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · Live price unavailable' + (liveQuoteErrors[symbol] ? ' (' + liveQuoteErrors[symbol] + ')' : '') + '</small></div><div style="text-align:right"><strong>—</strong></div>';
+        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · Live price unavailable' + (liveQuoteErrors[symbol] ? ' (' + escapeHtml(liveQuoteErrors[symbol]) + ')' : '') + '</small></div><div style="text-align:right"><strong>—</strong></div>';
       } else {
-        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + (quote.source || "live") + ' · Vol ' + (quote.volume || 0).toLocaleString() + ' · ' + new Date(quote.timestamp).toLocaleTimeString() + '</small></div>' +
+        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + escapeHtml(quote.source || "live") + ' · Vol ' + (quote.volume || 0).toLocaleString() + ' · ' + new Date(quote.timestamp).toLocaleTimeString() + ' · ' + freshnessLabel(quote) + '</small></div>' +
           '<div style="text-align:right"><strong>' + fmtPrice(symbol, quote.price) + '</strong><small class="' + (quote.change >= 0 ? "green" : "red") + '">' + (quote.change >= 0 ? "+" : "") + quote.change.toFixed(2) + '%</small></div>';
         divLive.onclick = function () { document.getElementById("chartAsset").value = symbol; onChartAssetChange(); showPage("home", document.querySelector(".tab")); };
       }
@@ -991,7 +1072,7 @@ function renderInvestments() {
     div.className = "invest-item";
     const name = g.kind === "option" ? g.optionType + " " + g.symbol + " @" + g.strike : g.symbol;
     const qtyLabel = g.kind === "option" ? g.qty.toFixed(2) + " contracts" : g.qty.toFixed(6);
-    div.innerHTML = '<div class="row"><strong>' + name + '</strong>' +
+    div.innerHTML = '<div class="row"><strong>' + escapeHtml(name) + '</strong>' +
       '<strong class="' + (g.unrealized >= 0 ? "green" : "red") + '">' + money(g.unrealized) + '</strong></div>' +
       '<div class="notice">Qty ' + qtyLabel + ' · Avg ' + money(g.avgPrice) + ' · Current ' + money(g.currentPrice) + ' · Value ' + money(g.value) + '</div>';
     div.onclick = function () { showPositionDetail(g.key); };
@@ -1007,7 +1088,7 @@ function showPositionDetail(key) {
   const qtyLabel = g.kind === "option" ? g.qty.toFixed(2) + " contracts" : g.qty.toFixed(6);
   el.style.display = "block";
   el.innerHTML = '<div class="label">POSITION DETAIL — SIMULATION ONLY</div>' +
-    '<h2 style="margin-top:8px">' + name + '</h2>' +
+    '<h2 style="margin-top:8px">' + escapeHtml(name) + '</h2>' +
     '<div class="notice">Quantity: ' + qtyLabel + '<br>Average purchase price: ' + money(g.avgPrice) +
     '<br>Current simulated price: ' + money(g.currentPrice) + '<br>Cost: ' + money(g.cost) +
     '<br>Current value: ' + money(g.value) + '<br>Unrealized P/L: ' + money(g.unrealized) +
@@ -1053,10 +1134,10 @@ function renderTransactions() {
   txs.forEach(function (tx) {
     const div = document.createElement("div");
     div.className = "trade";
-    div.innerHTML = '<div class="row"><strong>' + tx.type + ' ' + tx.symbol + '</strong>' +
+    div.innerHTML = '<div class="row"><strong>' + escapeHtml(tx.type) + ' ' + escapeHtml(tx.symbol) + '</strong>' +
       '<strong>' + money(tx.amount) + '</strong></div>' +
       '<div class="notice">Price ' + (Number(tx.price) || 0).toFixed(4) + ' · Fee ' + money(Number(tx.fee) || 0) + (tx.source === "live" ? ' · Live-quote paper fill (simulated trade, not a real execution)' : ' · Simulated fill') +
-      (tx.net !== null && tx.net !== undefined ? ' · Net ' + money(tx.net) : '') + '<br>' + tx.date + '</div>';
+      (tx.net !== null && tx.net !== undefined ? ' · Net ' + money(tx.net) : '') + '<br>' + escapeHtml(tx.date) + '</div>';
     el.appendChild(div);
   });
 }
@@ -1066,13 +1147,23 @@ function renderHistory() {
   const el = document.getElementById("historyList");
   el.innerHTML = "";
   if (!state.history.length) { el.textContent = "No closed simulated trades yet."; return; }
-  state.history.forEach(function (t) {
+  state.history.forEach(function (t, idx) {
     const div = document.createElement("div");
     div.className = "trade";
-    div.innerHTML = '<div class="row"><strong>' + t.symbol + '</strong>' +
+    div.innerHTML = '<div class="row"><strong>' + escapeHtml(t.symbol) + '</strong>' +
       '<strong class="' + (t.net >= 0 ? "green" : "red") + '">' + money(t.net) + '</strong></div>' +
       '<div class="notice">Entry ' + (Number(t.entry) || 0).toFixed(4) + ' → Exit ' + (Number(t.exit) || 0).toFixed(4) +
-      ' · Fees ' + money(t.fees) + '<br>' + t.date + '</div>';
+      ' · Fees ' + money(t.fees) + '<br>' + escapeHtml(t.date) + '</div>';
+    // Phase 8 trade journal: optional note per closed trade, persisted in history.
+    const noteInput = document.createElement("input");
+    noteInput.className = "journal-note-input";
+    noteInput.placeholder = "Journal note for this trade (optional)";
+    noteInput.value = t.note || "";
+    noteInput.setAttribute("aria-label", "Journal note for " + t.symbol + " trade");
+    const noteBtn = document.createElement("button");
+    noteBtn.className = "secondary"; noteBtn.textContent = "Save trade note";
+    noteBtn.onclick = function () { saveTradeNote(idx, noteInput.value); };
+    div.appendChild(noteInput); div.appendChild(noteBtn);
     el.appendChild(div);
   });
 }
@@ -1081,8 +1172,9 @@ function saveJournalNote() {
   document.getElementById("savedNote").textContent = "Note saved on this device.";
 }
 function resetAccount() {
-  if (!confirm("Reset all simulated cash, positions, history, transactions, and the journal note?")) return;
-  state = { cash: STARTING_CASH, positions: [], history: [], transactions: [], equityHistory: [], orders: [], orderHistory: [] };
+  if (!confirm("Reset all simulated cash, positions, history, transactions, and the journal note?\n\nAn automatic restore point of your current account is saved first, so this can be undone from History.")) return;
+  saveRestorePoint("before reset");
+  state = { cash: STARTING_CASH, positions: [], history: [], transactions: [], equityHistory: [], orders: [], orderHistory: [], watchlist: ["AAPL", "NVDA", "TSLA", "BTC", "ETH", "EURUSD"], alerts: [], alertHistory: [] };
   try { localStorage.removeItem(NOTE_KEY); } catch (e) {}
   const noteEl = document.getElementById("journalNote"); if (noteEl) noteEl.value = "";
   const savedEl = document.getElementById("savedNote"); if (savedEl) savedEl.textContent = "Note cleared with reset.";
@@ -1094,7 +1186,7 @@ function scanMarket() {
  const tf=document.getElementById('scannerTimeframe').value;
  // Phase 6: in live mode, do not silently run a sample scan. If no live candles are available, explain and offer an explicitly labelled simulated scan.
  if (dataMode === "live" && !forceSimulatedScan) {
-   const hasLive = Object.keys(prices).some(function (sym) { return liveCandles[sym] && liveCandles[sym].length; });
+   const hasLive = watchlistSymbols().some(function (sym) { return liveCandles[sym] && liveCandles[sym].length; });
    if (!hasLive) {
      document.getElementById('signalTitle').textContent = 'Live scanner unavailable';
      document.getElementById('signalText').textContent = 'No live candles have been fetched yet. Refresh live data first, or run a clearly labelled simulated scan instead — sample prices will never be presented as live data.';
@@ -1104,7 +1196,7 @@ function scanMarket() {
      list.appendChild(btn); return;
    }
  }
- const results=Object.keys(prices).map(symbol=>{
+ const results=watchlistSymbols().map(symbol=>{
   const cs=scanCandles(symbol,tf), values=cs.map(c=>c.close);
   const last=values[values.length-1], prior=values[Math.max(0,values.length-2)];
   // Phase 4 fix: RSI needs 15+ candles and MACD needs 26+. With fewer aggregated
@@ -1127,7 +1219,7 @@ function scanMarket() {
  document.getElementById('signalTitle').textContent=first.symbol+' · '+first.signal+' (RULE-BASED)';
  document.getElementById('signalText').textContent=first.reasons.join(' · ')+'. '+(first.source==='live'?'Live candles via Worker.':'Sample prices only.')+' Signals are rule-based, educational, and can be wrong — not predictions.';
  const list=document.getElementById('scanResults');list.replaceChildren();
- results.forEach(r=>{const box=document.createElement('div');box.className='asset';const heading=document.createElement('strong');heading.textContent=r.symbol+' — '+r.signal;const details=document.createElement('p');details.className='notice';details.textContent=r.reasons.join(' · ')+' · Change '+r.change.toFixed(2)+'% · Trend: '+r.trendStrength+' · Risk: '+r.riskLevel+' · Volatility '+(r.volatility||0).toFixed(2)+'% · '+tf+' · '+(r.source==='live'?'Live candles via Worker.':'Sample data only.')+' Rule-based signal, not AI or a forecast.';const btn=document.createElement('button');btn.className='secondary';btn.textContent='Chart this (sample)';btn.onclick=function(){chartScannerAsset(r.symbol);};box.append(heading,details,btn);list.append(box);});
+ results.forEach(r=>{const box=document.createElement('div');box.className='asset';const heading=document.createElement('strong');heading.textContent=r.symbol+' — '+r.signal;const details=document.createElement('p');details.className='notice';details.textContent=r.reasons.join(' · ')+' · Change '+r.change.toFixed(2)+'% · Trend: '+r.trendStrength+' · Risk: '+r.riskLevel+' · Volatility '+(r.volatility||0).toFixed(2)+'% · '+tf+' · '+(r.source==='live'?'Live candles via Worker.':'Sample data only.')+' Rule-based signal, not AI or a forecast.';const btn=document.createElement('button');btn.className='secondary';btn.textContent='Chart this (sample)';btn.onclick=function(){chartScannerAsset(r.symbol);};const explainBtn=document.createElement('button');explainBtn.className='secondary';explainBtn.textContent='Why this signal?';explainBtn.onclick=function(){renderSignalBreakdown(r.symbol);};box.append(heading,details,btn,explainBtn);list.append(box);});
 }
 
 function chartScannerAsset(symbol) {
@@ -1144,6 +1236,7 @@ function chartScannerAsset(symbol) {
    backend-proxy setup that would be required before live mode could be enabled. */
 function setDataModeSimulated() {
   dataMode = "simulated";
+  stopAutoRefresh();
   try { localStorage.setItem(DATA_MODE_KEY, "simulated"); } catch (e) {}
   updateDataStatus();
   document.getElementById("liveSetup").style.display = "none";
@@ -1319,8 +1412,8 @@ function renderOrders() {
     if (!state.orders || !state.orders.length) { openEl.textContent = "No open simulated orders."; }
     else state.orders.forEach(function (o) {
       const div = document.createElement("div"); div.className = "order-item";
-      div.innerHTML = "<strong>" + o.type.replace("_", " ") + " " + o.symbol + "</strong> · Trigger " + o.trigger +
-        (o.type === "LIMIT_BUY" ? " · Amount " + money(o.amount) + " (reserved)" : " · Closes stock positions") + "<br><span class=\"notice\">" + o.date + " · " + (dataMode === "live" ? (liveQuotes[o.symbol] ? "Live price now " + fmtPrice(o.symbol, liveQuotes[o.symbol].price) : "Live price unavailable") : "Sample price now " + fmtPrice(o.symbol, markPrice(o.symbol))) + "</span>";
+      div.innerHTML = "<strong>" + escapeHtml(String(o.type).replace("_", " ")) + " " + escapeHtml(o.symbol) + "</strong> · Trigger " + o.trigger +
+        (o.type === "LIMIT_BUY" ? " · Amount " + money(o.amount) + " (reserved)" : " · Closes stock positions") + "<br><span class=\"notice\">" + escapeHtml(o.date) + " · " + (dataMode === "live" ? (liveQuotes[o.symbol] ? "Live price now " + fmtPrice(o.symbol, liveQuotes[o.symbol].price) : "Live price unavailable") : "Sample price now " + fmtPrice(o.symbol, markPrice(o.symbol))) + "</span>";
       const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Cancel (simulated)"; btn.onclick = function () { cancelOrder(o.id); };
       div.appendChild(btn); openEl.appendChild(div);
     });
@@ -1331,10 +1424,10 @@ function renderOrders() {
     if (!state.orderHistory || !state.orderHistory.length) { histEl.textContent = "No simulated order history yet."; }
     else state.orderHistory.forEach(function (o) {
       const div = document.createElement("div"); div.className = "order-item";
-      div.innerHTML = "<strong>" + o.type.replace("_", " ") + " " + o.symbol + "</strong> · " + o.status +
+      div.innerHTML = "<strong>" + escapeHtml(String(o.type).replace("_", " ")) + " " + escapeHtml(o.symbol) + "</strong> · " + escapeHtml(o.status) +
         " · Trigger " + o.trigger + (o.price !== null && o.price !== undefined ? " · Fill price " + o.price.toFixed(4) : "") +
         (o.amount ? " · Amount " + money(o.amount) : "") + (o.net !== null && o.net !== undefined ? " · Net " + money(o.net) : "") +
-        "<br><span class=\"notice\">" + o.date + "</span>";
+        "<br><span class=\"notice\">" + escapeHtml(o.date) + "</span>";
       histEl.appendChild(div);
     });
   }
@@ -1467,7 +1560,7 @@ async function fetchWithTimeout(url, options, ms) {
   try { return await fetch(url, Object.assign(opts, { signal: controller.signal })); }
   finally { clearTimeout(timer); }
 }
-async function fetchLiveQuoteFromProxy(symbol) {
+async function fetchLiveQuoteDirect(symbol) {
   const proxy = getProxyUrl();
   if (!proxy) return null;
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/quote?symbol=" + encodeURIComponent(symbol), {}, 8000);
@@ -1481,7 +1574,7 @@ async function fetchLiveQuoteFromProxy(symbol) {
   const change = data.change !== undefined ? data.change : (data.dp !== undefined ? data.dp : data.d);
   return { price: Number(rawPrice), change: Number(change) || 0, volume: Number(data.volume) || 0, timestamp: timestamp, source: data.source || "Cloudflare Worker / Finnhub" };
 }
-async function fetchLiveCandlesFromProxy(symbol, tf) {
+async function fetchLiveCandlesDirect(symbol, tf) {
   const proxy = getProxyUrl();
   if (!proxy) return null;
   const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/candles?symbol=" + encodeURIComponent(symbol) + "&timeframe=" + encodeURIComponent(tf || "1h"), {}, 10000);
@@ -1586,7 +1679,11 @@ async function fetchAllLiveQuotes() {
   // symbol and never wipe a previously fetched good quote. No alerts.
   let okCount = 0;
   const errors = [];
-  for (const symbol of Object.keys(prices)) {
+  const symbolsToFetch = Object.keys(prices).slice();
+  watchlistSymbols().concat((state.alerts || []).map(function (a) { return a.symbol; })).forEach(function (sym) {
+    if (symbolsToFetch.indexOf(sym) < 0) symbolsToFetch.push(sym);
+  });
+  for (const symbol of symbolsToFetch) {
     try {
       liveQuotes[symbol] = await fetchLiveQuoteFromProxy(symbol);
       delete liveQuoteErrors[symbol];
@@ -1598,11 +1695,11 @@ async function fetchAllLiveQuotes() {
   }
   const chartSymbol = document.getElementById("chartAsset").value;
   try {
-    liveCandles[chartSymbol] = await fetchLiveCandlesFromProxy(chartSymbol, chartTimeframe);
+    liveCandles[chartSymbol] = await fetchCandlesCached(chartSymbol, chartTimeframe);
   } catch (err) {
     errors.push("candles (" + chartSymbol + "): " + err.message);
   }
-  if (okCount > 0) lastLiveRefreshAt = Date.now();
+  if (okCount > 0) { lastLiveRefreshAt = Date.now(); checkAlerts(); recordLiveEquitySnapshot(); }
   return { okCount: okCount, errors: errors };
 }
 async function autoConnectLiveData() {
@@ -1621,6 +1718,7 @@ async function autoConnectLiveData() {
       // Saved live preference could not be honored this session; fall back to
       // simulated in memory (saved preference kept, so next load retries).
       dataMode = "simulated";
+      stopAutoRefresh();
       updateDataStatus(); renderMarkets(); drawChart();
     }
     return false;
@@ -1641,6 +1739,7 @@ async function autoConnectLiveData() {
   dataMode = "live";
   try { localStorage.setItem(DATA_MODE_KEY, "live"); } catch (e) {}
   checkOrders();
+  startAutoRefresh();
   updateDataStatus(); renderMarkets(); drawChart(); render();
   return true;
 }
@@ -1665,6 +1764,7 @@ async function enableLiveMode() {
   dataMode = "live";
   try { localStorage.setItem(DATA_MODE_KEY, "live"); } catch (e) {}
   checkOrders();
+  startAutoRefresh();
   updateDataStatus(); renderMarkets(); drawChart(); render();
   alert("Live mode enabled (paper trading only).\n\n" + result.okCount + " live quote(s) fetched" + (result.errors.length ? ".\nUnavailable: " + result.errors.join("; ") : "") + ".\n\nTrades will now use only fresh live quotes. Stale or missing quotes will be rejected, not replaced with sample prices. Sample-market advance is disabled in live mode.");
 }
@@ -1683,7 +1783,7 @@ async function refreshLiveData() {
 }
 async function onChartAssetChange() {
   if (dataMode === "live" && getProxyUrl()) {
-    try { liveCandles[document.getElementById("chartAsset").value] = await fetchLiveCandlesFromProxy(document.getElementById("chartAsset").value, chartTimeframe); } catch (err) { /* drawChart will show the unavailable message */ }
+    try { liveCandles[document.getElementById("chartAsset").value] = await fetchCandlesCached(document.getElementById("chartAsset").value, chartTimeframe); } catch (err) { /* drawChart will show the unavailable message */ }
   }
   drawChart();
 }
@@ -1713,7 +1813,7 @@ async function callAiAssistant() {
     const data = await res.json();
     if (!data || !data.text) throw new Error("Backend did not return AI text.");
     el.innerHTML = "<strong>AI response via backend (educational only, not financial advice, not a guarantee):</strong><br>" +
-      data.text.replace(/</g, "&lt;") + "<br><span class=\"notice\">Data identified to the AI as: " + (dataMode === "live" ? "live quotes (if fresh)" : "simulated sample data") + ". The rule-based assistant below remains available as a fallback.</span>";
+      escapeHtml(data.text) + "<br><span class=\"notice\">Data identified to the AI as: " + (dataMode === "live" ? "live quotes (if fresh)" : "simulated sample data") + ". The rule-based assistant below remains available as a fallback.</span>";
   } catch (err) {
     el.textContent = "Real AI: NOT CONNECTED (" + err.message + "). Showing the rule-based fallback instead — it is not an AI-generated prediction.";
     renderAiAssistant();
@@ -1782,7 +1882,7 @@ function validateImportedAccount(parsed) {
     }).filter(Boolean),
     history: (Array.isArray(raw.history) ? raw.history : []).map(function (t) {
       if (!t || typeof t !== "object") return null;
-      return { symbol: String(t.symbol || ""), qty: Number(t.qty) || 0, entry: Number(t.entry) || 0, exit: Number(t.exit) || 0, gross: Number(t.gross) || 0, fees: Number(t.fees) || 0, net: Number(t.net) || 0, date: String(t.date || "") };
+      return { symbol: String(t.symbol || ""), qty: Number(t.qty) || 0, entry: Number(t.entry) || 0, exit: Number(t.exit) || 0, gross: Number(t.gross) || 0, fees: Number(t.fees) || 0, net: Number(t.net) || 0, date: String(t.date || ""), note: typeof t.note === "string" ? t.note.slice(0, 500) : "" };
     }).filter(Boolean),
     transactions: (Array.isArray(raw.transactions) ? raw.transactions : []).map(function (tx) {
       if (!tx || typeof tx !== "object") return null;
@@ -1802,7 +1902,27 @@ function validateImportedAccount(parsed) {
     orderHistory: (Array.isArray(raw.orderHistory) ? raw.orderHistory : []).map(function (o) {
       if (!o || typeof o !== "object") return null;
       return { type: String(o.type || ""), symbol: String(o.symbol || ""), amount: Number(o.amount) || 0, trigger: Number(o.trigger) || 0, price: (o.price === null || o.price === undefined) ? null : (Number(o.price) || 0), fee: Number(o.fee) || 0, net: (o.net === null || o.net === undefined) ? null : (Number(o.net) || 0), status: String(o.status || ""), date: String(o.date || "") };
-    }).filter(Boolean)
+    }).filter(Boolean),
+    // Phase 8: watchlist/alerts sanitized to supported symbols and known types only.
+    watchlist: (function () {
+      const list = (Array.isArray(raw.watchlist) ? raw.watchlist : []).map(function (sym) { return String(sym || "").toUpperCase(); })
+        .filter(function (sym, i, arr) { return SUPPORTED_SYMBOLS[sym] && arr.indexOf(sym) === i; });
+      return list.length ? list : ["AAPL", "NVDA", "TSLA", "BTC", "ETH", "EURUSD"];
+    })(),
+    alerts: (Array.isArray(raw.alerts) ? raw.alerts : []).map(function (a) {
+      if (!a || typeof a !== "object") return null;
+      const symbol = String(a.symbol || "").toUpperCase();
+      if (!SUPPORTED_SYMBOLS[symbol]) return null;
+      if (["above", "below", "signal"].indexOf(a.type) < 0) return null;
+      const price = Number(a.price);
+      if (a.type !== "signal" && (!Number.isFinite(price) || price <= 0)) return null;
+      return { id: a.id !== undefined ? a.id : Date.now(), symbol: symbol, type: a.type, price: a.type === "signal" ? null : price,
+               lastSignal: ["BUY", "SELL", "HOLD"].indexOf(a.lastSignal) >= 0 ? a.lastSignal : null, createdAt: String(a.createdAt || "") };
+    }).filter(Boolean),
+    alertHistory: (Array.isArray(raw.alertHistory) ? raw.alertHistory : []).map(function (a) {
+      if (!a || typeof a !== "object") return null;
+      return { t: Number(a.t) || 0, symbol: String(a.symbol || ""), message: String(a.message || "").slice(0, 300) };
+    }).filter(Boolean).slice(0, 50)
   };
   let riskSettings = null;
   if (parsed && typeof parsed === "object" && parsed.riskSettings && typeof parsed.riskSettings === "object") {
@@ -1812,10 +1932,12 @@ function validateImportedAccount(parsed) {
   return { ok: true, account: cleaned, riskSettings: riskSettings, journalNote: journalNote };
 }
 function importAccountFromText(text) {
+  if (typeof text === "string" && text.length > 2000000) return { ok: false, error: "Import rejected: file is too large (over 2 MB). Your current account was not changed." };
   let parsed;
   try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: "Import rejected: file is not valid JSON. Your current account was not changed." }; }
   const result = validateImportedAccount(parsed);
   if (!result.ok) return result;
+  saveRestorePoint("before import");
   state = result.account;
   saveState();
   if (result.riskSettings) { try { localStorage.setItem(RISK_SETTINGS_KEY, JSON.stringify(result.riskSettings)); } catch (e) {} }
@@ -1832,12 +1954,42 @@ function importAccountFromFile() {
   const resultEl = document.getElementById("importResult");
   if (!input || !input.files || !input.files.length) { if (resultEl) resultEl.textContent = "Choose a RIXO export (.json) file first."; return; }
   const file = input.files[0];
+  if (file.size > 2000000) { if (resultEl) resultEl.textContent = "Import rejected: file is too large (over 2 MB). Your current account was not changed."; return; }
   const reader = new FileReader();
   reader.onload = function () {
-    if (!confirm("Replace your current simulated account on THIS device/site with the imported account?\n\nThis cannot be undone on this device unless you exported your current account first. The import file's data will replace cash, positions, history, and orders here.")) return;
-    const result = importAccountFromText(reader.result);
-    if (resultEl) resultEl.textContent = result.ok ? "Import successful: cash " + money(result.cash) + ", " + result.positions + " open position(s), " + result.closedTrades + " closed trade(s), " + result.orders + " open order(s). Your old account on this device was replaced — keep your export file as a backup." : result.error;
-    if (!result.ok) alert(result.error);
+    const preview = previewImport(reader.result);
+    const previewEl = document.getElementById("importPreview");
+    if (!preview.ok) {
+      if (previewEl) previewEl.style.display = "none";
+      if (resultEl) resultEl.textContent = preview.error;
+      alert(preview.error);
+      return;
+    }
+    if (previewEl) {
+      previewEl.style.display = "block";
+      previewEl.innerHTML = '<div class="label">IMPORT PREVIEW — NOT APPLIED YET</div>' +
+        '<p class="notice">This file contains: cash ' + money(preview.cash) + ", " + preview.positions + " open position(s), " +
+        preview.closedTrades + " closed trade(s), " + preview.orders + " open order(s), watchlist of " + preview.watchlist +
+        ", " + preview.alerts + " alert(s)" + (preview.exportedAt ? ", exported " + escapeHtml(preview.exportedAt) : "") +
+        ".<br>Your current account: cash " + money(state.cash) + ", " + state.positions.length + " position(s), " + state.history.length +
+        " closed trade(s). Applying saves an automatic restore point of your current account first.</p>";
+      const applyBtn = document.createElement("button");
+      applyBtn.className = "primary"; applyBtn.textContent = "APPLY IMPORT (REPLACE MY ACCOUNT)";
+      applyBtn.onclick = function () {
+        const result = importAccountFromText(reader.result);
+        previewEl.style.display = "none";
+        if (resultEl) resultEl.textContent = result.ok ? "Import successful: cash " + money(result.cash) + ", " + result.positions + " open position(s), " + result.closedTrades + " closed trade(s), " + result.orders + " open order(s). A restore point of your previous account was saved automatically." : result.error;
+        if (!result.ok) alert(result.error);
+      };
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "secondary"; cancelBtn.textContent = "Cancel import";
+      cancelBtn.onclick = function () {
+        previewEl.style.display = "none";
+        if (resultEl) resultEl.textContent = "Import cancelled. Your current account was not changed.";
+      };
+      previewEl.appendChild(applyBtn); previewEl.appendChild(cancelBtn);
+    }
+    if (resultEl) resultEl.textContent = "Preview ready below — nothing has been applied yet. Review it, then Apply or Cancel.";
   };
   reader.onerror = function () { if (resultEl) resultEl.textContent = "Could not read that file. Try exporting again from the original site/device."; };
   reader.readAsText(file);
@@ -1900,6 +2052,8 @@ function drawChart() {
   const w = box.clientWidth, h = box.clientHeight;
   ctx.clearRect(0, 0, w, h);
   const symbol = document.getElementById("chartAsset").value;
+  const titleEl = document.getElementById("chartTitle");
+  if (titleEl) titleEl.textContent = (symbol === "EURUSD" ? "EUR/USD" : symbol) + " · " + (assetNames[symbol] || symbol);
   // Phase 6: in live mode, show live candles only. If none are available, show an unavailable message — never a sample chart disguised as live.
   if (dataMode === "live" && (!liveCandles[symbol] || !liveCandles[symbol].length)) {
     ctx.clearRect(0, 0, w, h);
@@ -1962,6 +2116,7 @@ function drawChart() {
   const last = visible[visible.length - 1].close;
   ctx.strokeStyle = "#a855f7";
   ctx.beginPath(); ctx.moveTo(0, y(last)); ctx.lineTo(w, y(last)); ctx.stroke();
+  updateChartStats(visible, symbol);
 }
 /* Touch / mouse drag to scroll, tap to inspect a candle. */
 (function initChartTouch() {
@@ -1990,9 +2145,13 @@ function drawChart() {
       const visible = all.slice(Math.max(0, all.length - chartCount - chartOffset), all.length - chartOffset || undefined);
       const idx = Math.floor((e.clientX - rect.left) / (rect.width / visible.length));
       const c = visible[Math.max(0, Math.min(visible.length - 1, idx))];
-      if (c) document.getElementById("candleInfo").textContent =
-        symbol + (dataMode === "live" ? " live candle" : " sample candle") + " — Open " + c.open.toFixed(4) + " · High " + c.high.toFixed(4) +
-        " · Low " + c.low.toFixed(4) + " · Close " + c.close.toFixed(4) + (dataMode === "live" ? ". Live data via Worker." : ". Sample data only.");
+      if (c && !handleChartTap(c, symbol)) {
+        const candlePct = c.open ? (c.close - c.open) / c.open * 100 : 0;
+        document.getElementById("candleInfo").textContent =
+          symbol + (dataMode === "live" ? " live candle" : " sample candle") + " — Open " + c.open.toFixed(4) + " · High " + c.high.toFixed(4) +
+          " · Low " + c.low.toFixed(4) + " · Close " + c.close.toFixed(4) + " · " + (candlePct >= 0 ? "+" : "") + candlePct.toFixed(2) + "%" +
+          " · Vol " + (c.volume || 0).toLocaleString() + (dataMode === "live" ? ". Live data via Worker." : ". Sample data only.");
+      }
     }
     drag = null;
   }
@@ -2013,6 +2172,555 @@ function drawChart() {
     if (pt) document.getElementById("portfolioChartInfo").textContent = "Simulated equity: " + money(pt.equity) + " on " + new Date(pt.t).toLocaleString() + ". Sample data only.";
   });
 })();
+/* ================= PHASE 8: STABILITY, WATCHLIST, ALERTS, ANALYTICS, BACKUP ================= */
+/* Bounded additions on top of the existing app. Paper trading only. Live data
+   still comes only from the existing Cloudflare Worker; sample data is never
+   substituted for failed live data, and options premiums stay labelled
+   simulated. New state fields (watchlist/alerts/alertHistory) live inside the
+   same rixo_ai_trading_pro_v1 object and default safely for old saves. */
+const SUPPORTED_SYMBOLS = {
+  AAPL: { category: "stock", label: "AAPL · Apple" }, NVDA: { category: "stock", label: "NVDA · NVIDIA" },
+  TSLA: { category: "stock", label: "TSLA · Tesla" }, SPY: { category: "stock", label: "SPY · SPDR S&P 500 ETF Trust" },
+  QQQ: { category: "stock", label: "QQQ · Nasdaq 100 ETF" }, DIA: { category: "stock", label: "DIA · Dow Jones ETF" },
+  IWM: { category: "stock", label: "IWM · Russell 2000 ETF" }, GLD: { category: "stock", label: "GLD · Gold ETF" },
+  BTC: { category: "crypto", label: "BTC · Bitcoin" }, ETH: { category: "crypto", label: "ETH · Ethereum" },
+  EURUSD: { category: "forex", label: "EUR/USD · Forex" }
+};
+// Sample seed prices for watchlist-only symbols (simulated scan data only,
+// always labelled sample; live quotes/candles come from the Worker).
+// SPY is a core asset (initialPrices) since Dec 14, 2026 — chartable/tradeable.
+const SAMPLE_SEED_PRICES = { QQQ: 520, DIA: 440, IWM: 230, GLD: 250 };
+const BACKUP_KEY = "rixo_ai_trading_pro_backup_v1";
+const AUTO_REFRESH_MS = 30000;
+const CANDLE_CACHE_MS = 60000; // respect Twelve Data free limit (8 credits/min)
+const LIVE_SNAPSHOT_THROTTLE_MS = 5 * 60 * 1000;
+
+/* --- Diagnostics + provider status --- */
+let diagLog = [];
+function logDiag(message) {
+  diagLog.unshift({ t: Date.now(), message: String(message) });
+  if (diagLog.length > 30) diagLog.length = 30;
+  renderDiagnostics();
+}
+function renderDiagnostics() {
+  const el = document.getElementById("diagnostics");
+  if (!el) return;
+  el.innerHTML = diagLog.length
+    ? diagLog.slice(0, 8).map(function (d) { return escapeHtml(new Date(d.t).toLocaleTimeString()) + " — " + escapeHtml(d.message); }).join("<br>")
+    : "No connection events logged yet this session.";
+}
+function toggleDiagnostics() {
+  const el = document.getElementById("diagnostics");
+  if (!el) return;
+  el.style.display = el.style.display === "none" ? "block" : "none";
+  renderDiagnostics();
+}
+let providerStatus = {
+  "Finnhub": { lastOk: null, lastError: null, errorAt: null },
+  "Twelve Data": { lastOk: null, lastError: null, errorAt: null },
+  "Kraken": { lastOk: null, lastError: null, errorAt: null }
+};
+function providerForQuote(symbol) {
+  const cat = (SUPPORTED_SYMBOLS[symbol] || {}).category;
+  return cat === "crypto" ? "Kraken" : (cat === "forex" ? "Twelve Data" : "Finnhub");
+}
+function providerForCandles(symbol) {
+  return (SUPPORTED_SYMBOLS[symbol] || {}).category === "crypto" ? "Kraken" : "Twelve Data";
+}
+function recordProviderOk(provider) {
+  if (providerStatus[provider]) providerStatus[provider].lastOk = Date.now();
+  renderProviderStatus();
+}
+function recordProviderError(provider, message) {
+  if (providerStatus[provider]) { providerStatus[provider].lastError = String(message); providerStatus[provider].errorAt = Date.now(); }
+  logDiag(provider + " error: " + message);
+  renderProviderStatus();
+}
+function renderProviderStatus() {
+  const el = document.getElementById("providerStatus");
+  if (!el) return;
+  el.textContent = Object.keys(providerStatus).map(function (name) {
+    const p = providerStatus[name];
+    if (p.lastOk && (!p.errorAt || p.lastOk >= p.errorAt)) return name + ": OK (last success " + new Date(p.lastOk).toLocaleTimeString() + ")";
+    if (p.lastError) return name + ": error at " + new Date(p.errorAt).toLocaleTimeString() + " (" + p.lastError + ")";
+    return name + ": not checked yet";
+  }).join(" · ");
+}
+function freshnessLabel(quote) {
+  const ageMs = Date.now() - quote.timestamp;
+  const ageSec = Math.max(0, Math.round(ageMs / 1000));
+  const ageText = ageSec < 90 ? ageSec + "s ago" : Math.round(ageSec / 60) + "m ago";
+  return ageMs <= 60000
+    ? '<span class="fresh">fresh · ' + ageText + '</span>'
+    : '<span class="stale">stale · ' + ageText + '</span>';
+}
+
+/* --- Provider-aware fetch wrappers (originals renamed *Direct) --- */
+async function fetchLiveQuoteFromProxy(symbol) {
+  try {
+    const quote = await fetchLiveQuoteDirect(symbol);
+    recordProviderOk(quote.source && providerStatus[quote.source] ? quote.source : providerForQuote(symbol));
+    return quote;
+  } catch (err) {
+    recordProviderError(providerForQuote(symbol), err.message);
+    throw err;
+  }
+}
+async function fetchLiveCandlesFromProxy(symbol, tf) {
+  try {
+    const candles = await fetchLiveCandlesDirect(symbol, tf);
+    recordProviderOk(providerForCandles(symbol));
+    return candles;
+  } catch (err) {
+    recordProviderError(providerForCandles(symbol), err.message);
+    throw err;
+  }
+}
+/* Client-side candle cache: never refetch the same symbol/timeframe within
+   60s, so auto-refresh and timeframe toggling cannot burn Twelve Data credits. */
+let candleCache = {};
+async function fetchCandlesCached(symbol, tf) {
+  const key = symbol + "|" + (tf || "1h");
+  const hit = candleCache[key];
+  if (hit && Date.now() - hit.at < CANDLE_CACHE_MS) return hit.candles;
+  const candles = await fetchLiveCandlesFromProxy(symbol, tf);
+  candleCache[key] = { at: Date.now(), candles: candles };
+  return candles;
+}
+
+/* --- Auto-refresh with backoff (live mode only, pauses when tab hidden) --- */
+let autoRefreshTimer = null;
+let autoRefreshDelay = AUTO_REFRESH_MS;
+let autoRefreshFailures = 0;
+function setAutoRefreshStatus(text) {
+  const el = document.getElementById("autoRefreshStatus");
+  if (el) el.textContent = text;
+}
+function scheduleAutoRefresh() {
+  if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
+  if (dataMode !== "live") { setAutoRefreshStatus("Auto-refresh: off (simulated mode)."); return; }
+  autoRefreshTimer = setTimeout(autoRefreshTick, autoRefreshDelay);
+  if (autoRefreshTimer && autoRefreshTimer.unref) autoRefreshTimer.unref();
+  setAutoRefreshStatus(autoRefreshFailures > 0
+    ? "Auto-refresh: reconnecting — retry in " + Math.round(autoRefreshDelay / 1000) + "s (attempt " + (autoRefreshFailures + 1) + "). Last good quotes stay on screen; nothing is replaced with sample data."
+    : "Auto-refresh: on, every " + Math.round(AUTO_REFRESH_MS / 1000) + "s while the tab is visible (live mode).");
+}
+async function autoRefreshTick() {
+  if (dataMode !== "live") { scheduleAutoRefresh(); return; }
+  if (typeof document !== "undefined" && document.hidden) { scheduleAutoRefresh(); return; }
+  const result = await fetchAllLiveQuotes();
+  if (result.okCount > 0) {
+    if (autoRefreshFailures > 0) logDiag("Live connection recovered after " + autoRefreshFailures + " failed refresh(es).");
+    autoRefreshFailures = 0;
+    autoRefreshDelay = AUTO_REFRESH_MS;
+    liveConnection = { state: "connected", reason: "", checkedAt: Date.now() };
+    checkOrders();
+  } else {
+    autoRefreshFailures++;
+    autoRefreshDelay = Math.min(5 * 60 * 1000, AUTO_REFRESH_MS * Math.pow(2, autoRefreshFailures));
+    logDiag("Auto-refresh failed (" + (result.errors[0] || "no quotes returned") + "); backing off to " + Math.round(autoRefreshDelay / 1000) + "s.");
+  }
+  updateDataStatus(); renderMarkets(); drawChart(); render();
+  scheduleAutoRefresh();
+}
+function startAutoRefresh() {
+  autoRefreshFailures = 0;
+  autoRefreshDelay = AUTO_REFRESH_MS;
+  scheduleAutoRefresh();
+}
+function stopAutoRefresh() {
+  if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
+  autoRefreshTimer = null;
+  setAutoRefreshStatus("Auto-refresh: off (simulated mode).");
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && dataMode === "live") scheduleAutoRefresh();
+  });
+}
+
+/* --- Watchlist --- */
+function watchlistSymbols() {
+  const list = (state.watchlist || []).filter(function (sym) { return SUPPORTED_SYMBOLS[sym]; });
+  return list.length ? list : Object.keys(prices);
+}
+function addWatchlistSymbol(symbol) {
+  symbol = String(symbol || "").toUpperCase();
+  if (!SUPPORTED_SYMBOLS[symbol]) return { ok: false, error: "Unsupported symbol: " + symbol };
+  if (!Array.isArray(state.watchlist)) state.watchlist = watchlistSymbols().slice();
+  if (state.watchlist.indexOf(symbol) >= 0) return { ok: false, error: symbol + " is already on your watchlist." };
+  state.watchlist.push(symbol);
+  saveState(); renderWatchlist();
+  return { ok: true, symbol: symbol };
+}
+function removeWatchlistSymbol(symbol) {
+  if (!Array.isArray(state.watchlist)) return { ok: false, error: "No watchlist." };
+  if (state.watchlist.length <= 1) return { ok: false, error: "Keep at least one symbol on the watchlist." };
+  state.watchlist = state.watchlist.filter(function (sym) { return sym !== symbol; });
+  saveState(); renderWatchlist();
+  return { ok: true, symbol: symbol };
+}
+function addWatchlistFromForm() {
+  const sel = document.getElementById("watchlistAdd");
+  const result = addWatchlistSymbol(sel ? sel.value : "");
+  const el = document.getElementById("watchlistResult");
+  if (el) el.textContent = result.ok ? result.symbol + " added. The scanner now includes it." : result.error;
+}
+function renderWatchlist() {
+  const chips = document.getElementById("watchlistChips");
+  const sel = document.getElementById("watchlistAdd");
+  const alertSel = document.getElementById("alertSymbol");
+  const list = watchlistSymbols();
+  if (chips) {
+    chips.innerHTML = "";
+    list.forEach(function (symbol) {
+      const span = document.createElement("span");
+      span.className = "chip watch-chip";
+      span.appendChild(document.createTextNode(symbol));
+      const btn = document.createElement("button");
+      btn.textContent = "×";
+      btn.setAttribute("aria-label", "Remove " + symbol + " from watchlist");
+      btn.onclick = function () { removeWatchlistSymbol(symbol); };
+      span.appendChild(btn);
+      chips.appendChild(span);
+    });
+  }
+  if (sel) {
+    const available = Object.keys(SUPPORTED_SYMBOLS).filter(function (sym) { return list.indexOf(sym) < 0; });
+    sel.innerHTML = available.length
+      ? available.map(function (sym) { return '<option value="' + sym + '">' + escapeHtml(SUPPORTED_SYMBOLS[sym].label) + '</option>'; }).join("")
+      : '<option value="">All supported symbols added</option>';
+  }
+  if (alertSel && !alertSel.options.length) {
+    alertSel.innerHTML = Object.keys(SUPPORTED_SYMBOLS).map(function (sym) {
+      return '<option value="' + sym + '">' + escapeHtml(SUPPORTED_SYMBOLS[sym].label) + '</option>';
+    }).join("");
+  }
+}
+
+/* --- Alerts (in-app only) --- */
+function currentPriceFor(symbol) {
+  if (dataMode === "live") return liveQuotes[symbol] ? liveQuotes[symbol].price : null;
+  return markPrice(symbol);
+}
+function addAlert(symbol, type, price) {
+  symbol = String(symbol || "").toUpperCase();
+  if (!SUPPORTED_SYMBOLS[symbol]) return { ok: false, error: "Unsupported symbol: " + symbol };
+  if (["above", "below", "signal"].indexOf(type) < 0) return { ok: false, error: "Unknown alert type." };
+  if (type !== "signal" && (!Number.isFinite(Number(price)) || Number(price) <= 0)) return { ok: false, error: "Enter a valid alert price." };
+  if (!Array.isArray(state.alerts)) state.alerts = [];
+  const alert = { id: Date.now() + Math.floor(Math.random() * 1000), symbol: symbol, type: type,
+    price: type === "signal" ? null : Number(price),
+    lastSignal: type === "signal" ? aiAnalysis(symbol, "1m").signal : null, // 1m = full candle set so MACD/Bollinger can vote
+    createdAt: new Date().toLocaleString() };
+  state.alerts.push(alert);
+  saveState(); renderAlerts();
+  return { ok: true, alert: alert };
+}
+function addAlertFromForm() {
+  const result = addAlert(document.getElementById("alertSymbol").value,
+    document.getElementById("alertType").value,
+    document.getElementById("alertPrice").value);
+  const el = document.getElementById("alertResult");
+  if (el) el.textContent = result.ok
+    ? "Alert set for " + result.alert.symbol + " (" + result.alert.type + (result.alert.price ? " " + result.alert.price : "") + "). Checked on refresh/advance."
+    : result.error;
+}
+function deleteAlert(id) {
+  state.alerts = (state.alerts || []).filter(function (a) { return a.id !== id; });
+  saveState(); renderAlerts();
+}
+function fireAlert(symbol, message) {
+  if (!Array.isArray(state.alertHistory)) state.alertHistory = [];
+  state.alertHistory.unshift({ t: Date.now(), symbol: symbol, message: message });
+  if (state.alertHistory.length > 50) state.alertHistory.length = 50;
+  showAlertBanner(message);
+  logDiag("Alert: " + message);
+}
+function showAlertBanner(message) {
+  const el = document.getElementById("alertBanner");
+  if (!el) return;
+  el.innerHTML = "";
+  el.appendChild(document.createTextNode("🔔 " + message + " "));
+  const btn = document.createElement("button");
+  btn.className = "secondary"; btn.textContent = "Dismiss";
+  btn.onclick = function () { el.style.display = "none"; };
+  el.appendChild(btn);
+  el.style.display = "block";
+}
+function checkAlerts() {
+  if (!state.alerts || !state.alerts.length) return;
+  let changed = false;
+  const remaining = [];
+  state.alerts.forEach(function (alert) {
+    if (alert.type === "signal") {
+      const signal = aiAnalysis(alert.symbol, "1m").signal;
+      if (alert.lastSignal && signal !== alert.lastSignal) {
+        fireAlert(alert.symbol, alert.symbol + " rule-based signal changed " + alert.lastSignal + " → " + signal + " (" + (dataMode === "live" ? "live candles" : "sample data") + "). Rule-based only, not a prediction.");
+        changed = true;
+      }
+      alert.lastSignal = signal;
+      remaining.push(alert);
+      return;
+    }
+    const price = currentPriceFor(alert.symbol);
+    if (price === null || !Number.isFinite(price)) { remaining.push(alert); return; }
+    const hit = alert.type === "above" ? price >= alert.price : price <= alert.price;
+    if (hit) {
+      fireAlert(alert.symbol, alert.symbol + " is " + fmtPrice(alert.symbol, price) + " — your " + alert.type + " " + alert.price + " alert triggered (" + (dataMode === "live" ? "live quote" : "sample price") + "). Paper trading only.");
+      changed = true; // one-shot: fired price alerts are removed
+    } else {
+      remaining.push(alert);
+    }
+  });
+  state.alerts = remaining;
+  if (changed) { saveState(); renderAlerts(); }
+}
+function renderAlerts() {
+  const list = document.getElementById("alertList");
+  const hist = document.getElementById("alertHistoryList");
+  if (list) {
+    list.innerHTML = "";
+    if (!state.alerts || !state.alerts.length) list.innerHTML = '<p class="notice">No active alerts.</p>';
+    else state.alerts.forEach(function (a) {
+      const div = document.createElement("div");
+      div.className = "order-item";
+      div.innerHTML = "<strong>" + escapeHtml(a.symbol) + "</strong> · " +
+        (a.type === "signal" ? "signal change (currently " + escapeHtml(a.lastSignal || "—") + ")" : a.type + " " + a.price) +
+        '<br><span class="notice">Set ' + escapeHtml(a.createdAt || "") + "</span> ";
+      const btn = document.createElement("button");
+      btn.className = "secondary"; btn.textContent = "Delete alert";
+      btn.onclick = function () { deleteAlert(a.id); };
+      div.appendChild(btn);
+      list.appendChild(div);
+    });
+  }
+  if (hist) {
+    hist.innerHTML = (!state.alertHistory || !state.alertHistory.length)
+      ? '<p class="notice">No alerts have fired yet.</p>'
+      : state.alertHistory.slice(0, 10).map(function (a) {
+          return '<div class="order-item">' + escapeHtml(a.message) + '<br><span class="notice">' + escapeHtml(new Date(a.t).toLocaleString()) + "</span></div>";
+        }).join("");
+  }
+}
+
+/* --- Explainable signal breakdown --- */
+function renderSignalBreakdown(symbol) {
+  const tf = document.getElementById("scannerTimeframe") ? document.getElementById("scannerTimeframe").value : "1h";
+  const a = aiAnalysis(symbol, tf);
+  const el = document.getElementById("signalBreakdown");
+  if (!el) return a;
+  const vote = function (score) { return score > 0 ? "BUY vote (+1)" : (score < 0 ? "SELL vote (−1)" : "Neutral (0)"); };
+  el.innerHTML = '<div class="card"><div class="label">WHY THIS SIGNAL — RULE BREAKDOWN</div>' +
+    "<h2>" + escapeHtml(symbol) + " · " + a.signal + " (score " + a.total + " of ±5, " + tf + ", " +
+    (a.source === "live" ? "live candles via Worker" : "sample candles") + ")</h2>" +
+    a.components.map(function (c) {
+      return '<div class="trade"><strong>' + escapeHtml(c.name) + " — " + vote(c.score) + '</strong><p class="notice">' + escapeHtml(c.text) + "</p></div>";
+    }).join("") +
+    '<p class="notice">Each indicator votes +1, 0, or −1 by fixed rules. The signal is the sum — transparent and rule-based, not an AI prediction and not financial advice.</p></div>';
+  return a;
+}
+
+/* --- Chart stats + measure mode --- */
+let measureMode = false;
+let measurePoints = [];
+function toggleMeasureMode(btn) {
+  measureMode = !measureMode;
+  measurePoints = [];
+  if (btn) btn.classList.toggle("active", measureMode);
+  const info = document.getElementById("candleInfo");
+  if (info) info.textContent = measureMode
+    ? "Measure mode: tap two candles to see the % change between their closes."
+    : "Tap a candle to see its open, high, low and close. Drag horizontally to scroll back through candles.";
+}
+function clearMeasure() {
+  measurePoints = [];
+  const info = document.getElementById("candleInfo");
+  if (info) info.textContent = "Measure cleared. Tap a candle to inspect it" + (measureMode ? ", or tap two candles to measure." : ".");
+}
+function handleChartTap(candle, symbol) {
+  if (!measureMode) return false;
+  measurePoints.push(candle.close);
+  const info = document.getElementById("candleInfo");
+  if (measurePoints.length === 1) {
+    if (info) info.textContent = "Measure start: " + symbol + " close " + fmtPrice(symbol, candle.close) + ". Tap a second candle.";
+  } else {
+    const pct = (measurePoints[1] - measurePoints[0]) / measurePoints[0] * 100;
+    if (info) info.textContent = "Measure: " + symbol + " " + fmtPrice(symbol, measurePoints[0]) + " → " + fmtPrice(symbol, measurePoints[1]) +
+      " = " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% (" + (dataMode === "live" ? "live candles" : "sample candles") + "). Tap again to start a new measure.";
+    measurePoints = [];
+  }
+  return true;
+}
+function updateChartStats(visible, symbol) {
+  const el = document.getElementById("chartStats");
+  if (!el || !visible || !visible.length) return;
+  const high = Math.max.apply(null, visible.map(function (c) { return c.high; }));
+  const low = Math.min.apply(null, visible.map(function (c) { return c.low; }));
+  const first = visible[0].open, last = visible[visible.length - 1].close;
+  const pct = first ? (last - first) / first * 100 : 0;
+  el.textContent = "Visible window (" + visible.length + " " + (dataMode === "live" ? "live" : "sample") + " candles, " + chartTimeframe + "): high " +
+    fmtPrice(symbol, high) + " · low " + fmtPrice(symbol, low) + " · change " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%.";
+}
+
+/* --- Portfolio analytics + reports --- */
+function tradeStats() {
+  const wins = state.history.filter(function (t) { return t.net > 0; });
+  const losses = state.history.filter(function (t) { return t.net < 0; });
+  const realized = state.history.reduce(function (s, t) { return s + (Number(t.net) || 0); }, 0);
+  const fees = state.history.reduce(function (s, t) { return s + (Number(t.fees) || 0); }, 0) +
+    state.positions.reduce(function (s, p) { return s + (Number(p.entryFee) || 0); }, 0);
+  const p = portfolio();
+  const unrealized = p.marketValue - state.positions.reduce(function (s, pos) { return s + (Number(pos.cost) || 0) + (Number(pos.entryFee) || 0); }, 0);
+  return {
+    closed: state.history.length, wins: wins.length, losses: losses.length,
+    winRate: state.history.length ? wins.length / state.history.length * 100 : 0,
+    avgWin: wins.length ? wins.reduce(function (s, t) { return s + t.net; }, 0) / wins.length : 0,
+    avgLoss: losses.length ? losses.reduce(function (s, t) { return s + t.net; }, 0) / losses.length : 0,
+    best: state.history.length ? Math.max.apply(null, state.history.map(function (t) { return t.net; })) : null,
+    worst: state.history.length ? Math.min.apply(null, state.history.map(function (t) { return t.net; })) : null,
+    realized: realized, unrealized: unrealized, fees: fees,
+    equity: p.equity, cash: state.cash, invested: p.marketValue, pl: p.pl
+  };
+}
+function renderPhase8Analytics() {
+  const st = tradeStats();
+  const wl = document.getElementById("pfWinLoss");
+  if (wl) wl.textContent = st.wins + " / " + st.losses;
+  const bw = document.getElementById("pfBestWorst");
+  if (bw) bw.textContent = st.best === null ? "—" : money(st.best) + " / " + money(st.worst);
+}
+let lastLiveSnapshotAt = 0;
+function recordLiveEquitySnapshot() {
+  // Throttled live equity snapshots so the performance chart tracks live value.
+  if (dataMode !== "live") return false;
+  const now = Date.now();
+  if (now - lastLiveSnapshotAt < LIVE_SNAPSHOT_THROTTLE_MS) return false;
+  lastLiveSnapshotAt = now;
+  const eq = portfolio().equity;
+  state.equityHistory.push({ t: now, equity: eq });
+  if (state.equityHistory.length > 500) state.equityHistory.splice(0, state.equityHistory.length - 500);
+  saveState();
+  return true;
+}
+function downloadTextFile(filename, text, type) {
+  try {
+    const blob = new Blob([text], { type: type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
+  } catch (e) { /* download unavailable; caller still returns the text */ }
+}
+function csvCell(value) {
+  const text = String(value === null || value === undefined ? "" : value);
+  return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+function exportTradesCsv() {
+  const rows = [["symbol", "qty", "entry", "exit", "gross", "fees", "net", "date", "journal_note"]];
+  state.history.forEach(function (t) {
+    rows.push([t.symbol, t.qty, t.entry, t.exit, t.gross, t.fees, t.net, t.date, t.note || ""]);
+  });
+  const csv = rows.map(function (r) { return r.map(csvCell).join(","); }).join("\n");
+  downloadTextFile("rixo-trades-" + new Date().toISOString().slice(0, 10) + ".csv", csv, "text/csv");
+  const el = document.getElementById("reportResult");
+  if (el) el.textContent = "Trades CSV ready: " + state.history.length + " closed simulated trade(s). Paper trading only.";
+  return csv;
+}
+function exportSummaryJson() {
+  const st = tradeStats();
+  const summary = {
+    format: "rixo-ai-trading-pro-summary", version: 1, generatedAt: new Date().toISOString(),
+    paperTradingOnly: true, dataMode: dataMode, startingBalance: STARTING_CASH,
+    equity: st.equity, cash: st.cash, investedValue: st.invested, totalPL: st.pl,
+    realizedPL: st.realized, unrealizedPL: st.unrealized, totalFees: st.fees,
+    closedTrades: st.closed, wins: st.wins, losses: st.losses,
+    winRatePct: Math.round(st.winRate * 100) / 100, avgWin: st.avgWin, avgLoss: st.avgLoss,
+    bestTrade: st.best, worstTrade: st.worst, openPositions: state.positions.length, openOrders: (state.orders || []).length
+  };
+  const text = JSON.stringify(summary, null, 2);
+  downloadTextFile("rixo-summary-" + new Date().toISOString().slice(0, 10) + ".json", text, "application/json");
+  const el = document.getElementById("reportResult");
+  if (el) el.textContent = "Summary JSON ready: equity " + money(st.equity) + ", realized " + money(st.realized) + ", unrealized " + money(st.unrealized) + ". No API keys included.";
+  return summary;
+}
+function saveTradeNote(index, note) {
+  if (!state.history[index]) return;
+  state.history[index].note = String(note || "").slice(0, 500);
+  saveState();
+  logDiag("Journal note saved for " + state.history[index].symbol + " trade.");
+}
+
+/* --- Backup & recovery --- */
+function saveRestorePoint(reason) {
+  try {
+    let note = "";
+    try { note = localStorage.getItem(NOTE_KEY) || ""; } catch (e) {}
+    localStorage.setItem(BACKUP_KEY, JSON.stringify({
+      savedAt: new Date().toISOString(), reason: String(reason || "automatic"),
+      account: JSON.parse(JSON.stringify(state)), journalNote: note
+    }));
+    renderBackupStatus();
+    return true;
+  } catch (e) { return false; }
+}
+function readRestorePoint() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BACKUP_KEY));
+    return raw && typeof raw === "object" && raw.account ? raw : null;
+  } catch (e) { return null; }
+}
+function renderBackupStatus() {
+  const el = document.getElementById("backupStatus");
+  if (!el) return;
+  const backup = readRestorePoint();
+  el.textContent = backup
+    ? "Restore point saved " + new Date(backup.savedAt).toLocaleString() + " (" + backup.reason + "): cash " +
+      money(Number(backup.account.cash) || 0) + ", " + (backup.account.positions || []).length + " position(s), " +
+      (backup.account.history || []).length + " closed trade(s)."
+    : "No automatic restore point saved yet. One is saved automatically before any import or reset.";
+}
+function restoreFromBackup() {
+  const backup = readRestorePoint();
+  if (!backup) { alert("No automatic restore point exists yet. One is saved before any import or reset."); return { ok: false, error: "no backup" }; }
+  const result = validateImportedAccount({ account: backup.account, journalNote: backup.journalNote });
+  if (!result.ok) { alert("Restore point could not be validated: " + result.error); return result; }
+  if (!confirm("Restore the automatic backup from " + new Date(backup.savedAt).toLocaleString() + " (" + backup.reason + ")?\n\nYour current simulated account will be replaced (a new restore point of the current account is saved first).")) return { ok: false, error: "cancelled" };
+  saveRestorePoint("before restore");
+  state = result.account;
+  saveState();
+  if (result.journalNote !== null) {
+    try { localStorage.setItem(NOTE_KEY, result.journalNote); } catch (e) {}
+    const noteEl = document.getElementById("journalNote"); if (noteEl) noteEl.value = result.journalNote;
+  }
+  render(); renderBackupStatus();
+  logDiag("Account restored from automatic backup (" + backup.reason + ").");
+  alert("Simulated account restored from the automatic backup. Paper trading only.");
+  return { ok: true, cash: state.cash };
+}
+function previewImport(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: "Import rejected: file is not valid JSON. Your current account was not changed." }; }
+  const result = validateImportedAccount(parsed);
+  if (!result.ok) return result;
+  const a = result.account;
+  return { ok: true, cash: a.cash, positions: a.positions.length, closedTrades: a.history.length,
+    orders: a.orders.length, watchlist: a.watchlist.length, alerts: a.alerts.length,
+    exportedAt: parsed && parsed.exportedAt ? String(parsed.exportedAt) : null };
+}
+
+/* Phase 8 render hooks (existing render() is wrapped again at init). */
+const phase8OriginalRender = render;
+render = function () {
+  phase8OriginalRender();
+  renderPhase8Analytics();
+  renderWatchlist();
+  renderAlerts();
+  renderProviderStatus();
+  renderBackupStatus();
+};
+
 /* ================= INIT + PWA REGISTRATION ================= */
 try {
   const savedNote = localStorage.getItem(NOTE_KEY);

@@ -238,3 +238,61 @@ Home/Portfolio now switch with data mode; AI/scanner source labelling
 accurate (live vs sample). Service worker cache rixo-pro-v12 -> v13.
 Paper-only, 6 tabs, design, localStorage key, account data, stale-quote
 safeguards, and Worker unchanged. Not pushed/deployed pending approval.
+
+## Phase 8 — Complete Platform Upgrade (built Dec 14, 2026, pending push approval)
+
+Frontend only; Worker untouched (security review read-only). Backup in
+`~/workspace/rixo-ai-trading-pro-pre-phase8-backup/`. Service worker cache
+rixo-pro-v13 -> v14.
+
+- Stability: 30s live auto-refresh (pauses when tab hidden, exponential
+  backoff to 5 min with visible reconnecting state), per-symbol fresh/stale
+  age in Markets, 60s client candle cache per symbol/timeframe (Twelve Data
+  credit protection), provider status panel (Finnhub/Twelve Data/Kraken last
+  success/error), in-app diagnostics log (last 30 events).
+- Charts: visible-window high/low/% change stats, richer tap readout
+  (OHLC + candle % + volume), measure mode (tap two candles -> % change).
+  Indicators/timeframes preserved; live/sample candles never mixed.
+- Scanner: custom watchlist (all 11 Worker-supported symbols, persisted in
+  the account object), price above/below + signal-change alerts (in-app
+  banner + history, checked on refresh/advance), per-indicator vote
+  breakdown ("Why this signal?"), rule-based labelling kept.
+- Portfolio analytics: realized/unrealized split, win/loss, best/worst,
+  throttled live equity snapshots (max 1/5min) so the performance chart
+  tracks live value, per-trade journal notes, trades CSV + summary JSON
+  downloads.
+- Backup & recovery: automatic restore point (rixo_ai_trading_pro_backup_v1)
+  saved before any import/reset/restore, one-tap restore, import preview
+  with confirm/cancel before applying, 2 MB import cap, dated export
+  filename (existing).
+- Security: escapeHtml on all imported/user strings rendered via innerHTML
+  (history, transactions, orders, positions, investments, Worker errors,
+  backend AI text), CSP meta (unsafe-inline required by inline script/
+  handlers — documented limitation; object-src/base-uri/form-action locked),
+  referrer no-referrer, import sanitization extended to watchlist/alerts/
+  notes. No keys in frontend; CORS unchanged.
+- Mobile: 44px+ touch targets, 16px inputs (no iOS zoom), overflow-x
+  hidden, safe-area tab padding kept.
+
+Tests: rebuilt regression suite 153/153 (superset of the prior 145; one
+assertion updated for the intentional 60s candle cache), Phase 8 suite
+119/119, live Worker smoke (auto-live, all providers OK, 100 AAPL candles).
+Nothing pushed yet — awaiting approval.
+
+### SPY as a core asset — Dec 14, 2026 (pre-push verification)
+Hbk required SPY verified before pushing Phase 8. Before: SPY existed only
+in the scanner/watchlist config (SUPPORTED_SYMBOLS label "SPY · S&P 500 ETF"
++ sample seed) — not in the chart selector, Markets list, or Quick Trade.
+Now SPY is a full core asset: initialPrices SPY 600 (sample seed, simulated
+mode only), categories SPY "stock", assetNames SPY "SPDR S&P 500 ETF Trust".
+Chart selector option "SPY · SPDR S&P 500 ETF Trust (Stock)"; chart title
+line above the canvas shows ticker + full name for every asset. SPY also
+added to Quick Trade, Advanced Orders, and AI-analysis selectors (generic
+asset model — same paper-trade/order/safeguard paths as AAPL/NVDA/TSLA).
+Live quote via Worker/Finnhub, candles via Worker/Twelve Data; live candle
+failure shows "Live candles unavailable for SPY" — sample never shown as
+live. QQQ/DIA/IWM/GLD remain watchlist-only (SPY only, as requested).
+Default watchlist unchanged. Live check Dec 14 ~4:13 PM ET: SPY quote
+$697.43 Finnhub (4:00 PM close print), SPY 1h candles 100 Twelve Data
+ascending, last close 697.4. Tests: SPY suite 30/30 + regression spot
+checks 7/7 (jsdom, mock Worker; prior 153/119 suites were in wiped /tmp).
