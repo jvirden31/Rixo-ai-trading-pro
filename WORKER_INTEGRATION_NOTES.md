@@ -219,3 +219,22 @@ tested locally only; NOT deployed and NOT pushed yet.
 Remaining: deploy the updated Worker file (secrets already in place),
 live-test EURUSD quote + stock/crypto regression, push frontend (v12),
 Hbk close/reopens the app once so v12 activates.
+
+## Full E2E test + bug-fix pass — Dec 14, 2026 (local, pending push approval)
+
+jsdom suite 145/145 (portfolio/trading 23, orders 19, scanner 20, risk 14,
+history 21, markets 30, live-orders 2, mobile/desktop CSS 16) plus a live
+Worker jsdom load (all 6 quotes distinct with Finnhub/Twelve Data/Kraken
+labels, 100 AAPL live candles). Bugs reproduced first, then fixed:
+flat market scored SELL in scanner/AI (equality now neutral); live timeframe
+switch did not fetch candles; chart tap/drag/scroll used sample candles in
+live mode; portfolio valuation, sell estimate, and order-fill net used
+sample prices in live mode (now latest live quote / actual fills); import
+accepted unknown symbols (NaN equity) and stored credential-like fields in
+transactions (now sanitized field-by-field); daily-loss default 2% -> 1%
+per spec and warning at >= limit; risk calculator now shows position value
+and warns when it exceeds account balance; static sample-only notices on
+Home/Portfolio now switch with data mode; AI/scanner source labelling
+accurate (live vs sample). Service worker cache rixo-pro-v12 -> v13.
+Paper-only, 6 tabs, design, localStorage key, account data, stale-quote
+safeguards, and Worker unchanged. Not pushed/deployed pending approval.
