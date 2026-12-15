@@ -150,6 +150,7 @@ canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .buy { background: #137d5b; }
 .sell { background: #9d2845; }
 .notice { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 14px 0; }
+.paper-label { display: block; box-sizing: border-box; width: 100%; text-align: center; color: #ffffff; background: #2a1740; border: 2px solid var(--purple); border-radius: 12px; padding: 12px 10px; margin: 14px 0; font-size: 15px; font-weight: 800; letter-spacing: .04em; line-height: 1.35; overflow-wrap: break-word; }
 .trade { border-bottom: 1px solid #30283a; padding: 12px 0; font-size: 13px; }
 .opt-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
 .opt-table th, .opt-table td { padding: 8px 4px; border-bottom: 1px solid #30283a; text-align: right; }
@@ -238,6 +239,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   </select>
   <label class="label" for="amount">Dollar amount</label>
   <input id="amount" type="number" min="1" step="1" value="25">
+  <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
   <div class="trade-buttons">
     <button class="primary buy" onclick="trade('BUY')">BUY / OPEN</button>
     <button class="primary sell" onclick="trade('SELL')">SELL / CLOSE</button>
@@ -266,6 +268,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <input id="orderAmount" type="number" min="1" step="1" value="25"></div>
     <label class="label" for="orderTrigger">Trigger price (sample price)</label>
     <input id="orderTrigger" type="number" min="0.0001" step="any" value="100">
+    <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
     <button class="primary" onclick="placeOrder()">PLACE SIMULATED ORDER</button>
     <div id="orderFormNote" class="notice"></div>
   </div>
@@ -324,6 +327,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     </select>
     <label class="label" for="optAmount">Simulated amount per option trade ($)</label>
     <input id="optAmount" type="number" min="1" step="1" value="25">
+    <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
     <div id="optionsChain"></div>
   </div>
 </section>
@@ -730,7 +734,7 @@ function trade(side) {
     // Phase 5: buying power = cash minus cash reserved for open limit-buy orders.
     if (total > buyingPower()) { alert("Not enough simulated buying power, including the trading fee and cash reserved for open limit-buy orders. Available buying power: " + money(buyingPower())); return; }
     const buyWarnings = riskWarningText(amount);
-    if (!confirm("SIMULATION ONLY — PAPER TRADE, NOT A REAL EXECUTION\n\nBuy " + symbol + " for " + money(amount) + " plus a " + money(fee) + " fee?\nPrice source: " + (tradingPrice.source === "live" ? "LIVE quote (fresh, " + new Date(tradingPrice.timestamp).toLocaleTimeString() + ")" : "SIMULATED sample price") + (buyWarnings ? "\n\nRISK WARNING:\n" + buyWarnings : ""))) return;
+    if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nBuy " + symbol + " for " + money(amount) + " plus a " + money(fee) + " fee?\nPrice source: " + (tradingPrice.source === "live" ? "LIVE quote (fresh, " + new Date(tradingPrice.timestamp).toLocaleTimeString() + ")" : "SIMULATED sample price") + (buyWarnings ? "\n\nRISK WARNING:\n" + buyWarnings : ""))) return;
     state.cash -= total;
     state.positions.push({ id: Date.now(), kind: "stock", symbol: symbol, qty: amount / price, entry: price, cost: amount, entryFee: fee });
     state.transactions.unshift({ type: "BUY", symbol: symbol, qty: amount / price, price: price, amount: amount, fee: fee, net: null, date: new Date().toLocaleString(), source: tradingPrice.source });
@@ -753,7 +757,7 @@ function trade(side) {
       const proceeds = current * pos.qty;
       return sum + (current - pos.entry) * pos.qty - pos.entryFee - proceeds * FEE_RATE;
     }, 0);
-    if (!confirm("SIMULATION ONLY\n\nClose all " + indices.length + " stock position(s) for " + symbol + "?\nEstimated total net P/L: " + money(totalNet))) return;
+    if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nClose all " + indices.length + " stock position(s) for " + symbol + "?\nEstimated total net P/L: " + money(totalNet))) return;
     indices.slice().sort(function (a, b) { return b - a; }).forEach(function (i) { closePositionByIndex(i, false); });
     alert("Simulated position(s) closed. No real order was sent.");
   }
@@ -789,7 +793,7 @@ function closePositionByIndex(index, askConfirm) {
     net = gross - position.entryFee - exitFee;
     label = position.symbol;
   }
-  if (askConfirm && !confirm("SIMULATION ONLY\n\nClose " + label + " position?\nEstimated net P/L: " + money(net))) return;
+  if (askConfirm && !confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nClose " + label + " position?\nEstimated net P/L: " + money(net))) return;
   state.cash += proceeds - exitFee;
   state.transactions.unshift({ type: "SELL", symbol: label, qty: position.kind === "option" ? position.contracts : position.qty, price: current, amount: proceeds, fee: exitFee, net: net, date: new Date().toLocaleString(), source: dataMode });
   state.history.unshift({
@@ -919,7 +923,7 @@ function tradeOption(type, strike, days) {
   const total = amount + fee;
   if (total > buyingPower()) { alert("Not enough simulated buying power, including the trading fee and cash reserved for open limit-buy orders. Available buying power: " + money(buyingPower())); return; }
   const optWarnings = riskWarningText(amount);
-  if (!confirm("SIMULATION ONLY\n\nBuy " + type + " " + underlying + " @" + strike + " for " + money(amount) + " plus a " + money(fee) + " fee?" + (optWarnings ? "\n\nRISK WARNING:\n" + optWarnings : ""))) return;
+  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nBuy " + type + " " + underlying + " @" + strike + " for " + money(amount) + " plus a " + money(fee) + " fee?" + (optWarnings ? "\n\nRISK WARNING:\n" + optWarnings : ""))) return;
   state.cash -= total;
   state.positions.push({ id: Date.now(), kind: "option", symbol: underlying, optionType: type, strike: strike, expiryDays: days, premiumEntry: premium, contracts: contracts, cost: amount, entryFee: fee });
   state.transactions.unshift({ type: "BUY", symbol: type + " " + underlying + " @" + strike, qty: contracts, price: premium, amount: amount, fee: fee, net: null, date: new Date().toLocaleString(), source: dataMode });
@@ -1116,7 +1120,7 @@ function buyFromDetail() {
 function closeGroupedPosition() {
   const g = groupedInvestments().find(function (x) { return x.key === selectedInvestmentKey; });
   if (!g) return;
-  if (!confirm("SIMULATION ONLY\n\nClose all " + g.symbol + " positions in this investment?")) return;
+  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nClose all " + g.symbol + " positions in this investment?")) return;
   // Close in reverse index order so splicing does not shift earlier indices.
   const indices = g.indices.slice().sort(function (a, b) { return b - a; });
   indices.forEach(function (idx) { closePositionByIndex(idx, false); });
@@ -1335,7 +1339,7 @@ function placeOrder() {
     const hasPosition = state.positions.some(function (pos) { return pos.symbol === symbol && pos.kind !== "option"; });
     if (!hasPosition) { alert("No open stock position for " + symbol + " to attach this order to. Open a simulated position first."); return; }
   }
-  if (!confirm("SIMULATION ONLY\n\nPlace a " + type.replace("_", " ") + " order for " + symbol + " at trigger " + trigger + (type === "LIMIT_BUY" ? " for " + money(amount) + " (plus fee, reserved from buying power)" : " (closes stock positions for this asset when triggered)") + "?\nThis order only fills when the sample market advances. No real order is sent.")) return;
+  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nPlace a " + type.replace("_", " ") + " order for " + symbol + " at trigger " + trigger + (type === "LIMIT_BUY" ? " for " + money(amount) + " (plus fee, reserved from buying power)" : " (closes stock positions for this asset when triggered)") + "?\nThis order only fills when the sample market advances. No real order is sent.")) return;
   state.orders.push({ id: Date.now(), type: type, symbol: symbol, amount: type === "LIMIT_BUY" ? amount : 0, trigger: trigger, date: new Date().toLocaleString() });
   saveState(); render();
   alert("Simulated order placed and open. It will be checked on the next sample-market advance (Next Candle).");

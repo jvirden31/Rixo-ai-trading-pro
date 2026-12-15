@@ -296,3 +296,20 @@ Default watchlist unchanged. Live check Dec 14 ~4:13 PM ET: SPY quote
 $697.43 Finnhub (4:00 PM close print), SPY 1h candles 100 Twelve Data
 ascending, last close 697.4. Tests: SPY suite 30/30 + regression spot
 checks 7/7 (jsdom, mock Worker; prior 153/119 suites were in wiped /tmp).
+
+## Paper-trading label fix — Dec 15, 2026 (pending approval + push)
+Issue: SPY Quick Trade order preview on iPhone had no clear paper-trading
+label (only a small 11px muted notice below the buttons; confirm dialogs
+said "SIMULATION ONLY" without the exact label).
+Fix: prominent "PAPER TRADE — SIMULATED — NO REAL MONEY" banner
+(.paper-label, 15px bold white on purple-bordered panel, full-width,
+wraps) above the BUY/SELL buttons in Quick Trade, above PLACE SIMULATED
+ORDER in Advanced Orders, and above the options chain. All six order
+confirmation dialogs (market buy, sell/close-all, close position, options
+buy, investment close-all, limit/stop-loss/take-profit place) now start
+with the exact label. Service-worker cache v14 -> v15. No trading logic,
+account data, tabs, Worker, or providers changed. jsdom suite 38/38
+(run twice): label present/visible before submit for BUY/SELL x
+market/limit/stop-loss/take-profit, SPY + AAPL, options, seeded account
+unchanged, paper math unchanged, no broker endpoints (single fetch
+wrapper to the market-data Worker only).
