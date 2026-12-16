@@ -176,6 +176,23 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 .watch-chip button { background: transparent; border: 0; color: var(--red); font-size: 16px; min-height: 44px; min-width: 32px; cursor: pointer; }
 .fresh { color: var(--green); } .stale { color: var(--red); }
 .journal-note-input { min-height: 44px; }
+/* Phase 9 system health dashboard */
+.health-dash { border: 1px solid #573477; border-radius: 14px; padding: 14px; margin: 14px 0; background: #171022; min-width: 0; }
+.health-title { color: var(--silver); font-weight: 800; letter-spacing: .06em; font-size: 13px; }
+.health-subtitle { color: var(--purple); font-weight: 700; font-size: 12px; margin: 14px 0 4px; letter-spacing: .04em; }
+.health-list { font-size: 13px; }
+.health-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid #30283a; font-size: 13px; min-width: 0; }
+.health-row:last-child { border-bottom: 0; }
+.health-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.health-meta { color: var(--muted); font-size: 11px; line-height: 1.5; text-align: right; overflow-wrap: anywhere; flex: none; max-width: 55%; }
+.health-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+.health-ok { background: var(--green); }
+.health-err { background: var(--red); }
+.health-unknown { background: var(--muted); }
+.health-checking { background: var(--purple); }
+.health-dash .trade-buttons { margin-top: 12px; }
+.health-dash button.secondary { width: 100%; min-height: 44px; }
+.health-dash button.secondary:disabled { opacity: .55; cursor: default; }
 </style>
 </head>
 <body>
@@ -303,7 +320,25 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <div id="liveStatus" class="notice">Cloudflare Worker URL is configured. Connection has not yet been verified on this device; tap Test Live Connection. App remains in simulated mode.</div>
     <div id="liveSetup" class="notice" style="display:none"></div>
     <div id="autoRefreshStatus" class="notice">Auto-refresh: off (simulated mode).</div>
-    <div id="providerStatus" class="notice"></div>
+    <div class="health-dash" id="healthDashboard">
+      <div class="health-title">SYSTEM HEALTH</div>
+      <div id="healthWorker" class="health-list"></div>
+      <div class="health-subtitle">PROVIDERS</div>
+      <div id="providerStatus" class="health-list"></div>
+      <div id="healthRateLimit" class="notice"></div>
+      <div class="health-subtitle">QUOTE FRESHNESS</div>
+      <div id="healthQuotes" class="health-list"></div>
+      <div class="health-subtitle">CANDLE CACHE</div>
+      <div id="healthCandles" class="health-list"></div>
+      <div class="health-subtitle">RECENT PROVIDER ERRORS</div>
+      <div id="healthErrors" class="health-list"></div>
+      <div class="trade-buttons">
+        <button class="secondary" id="healthRefreshBtn" onclick="refreshHealthDashboard()">Refresh Health</button>
+        <button class="secondary" id="healthDiagBtn" onclick="runHealthDiagnostic()">Run Diagnostic Test</button>
+      </div>
+      <div id="healthDiagResults" class="health-list" aria-live="polite"></div>
+      <p class="notice">Health checks only read market-data status. No API keys are shown or stored here, and trading stays paper-only.</p>
+    </div>
     <button class="secondary" onclick="toggleDiagnostics()">Connection diagnostics</button>
     <div id="diagnostics" class="notice" style="display:none"></div>
   </div>
@@ -1591,7 +1626,13 @@ async function fetchLiveCandlesDirect(symbol, tf) {
     candles = raw.c.map(function (close, i) { return { open: raw.o && raw.o[i], high: raw.h && raw.h[i], low: raw.l && raw.l[i], close: close, volume: raw.v && raw.v[i], time: raw.t && raw.t[i] }; });
   }
   if (!Array.isArray(candles) || !candles.length) throw new Error("Proxy did not return a candle list.");
-  const normalized = candles.map(function (c) { return { open: Number(c.open !== undefined ? c.open : c.o), high: Number(c.high !== undefined ? c.high : c.h), low: Number(c.low !== undefined ? c.low : c.l), close: Number(c.close !== undefined ? c.close : c.c), volume: Number(c.volume !== undefined ? c.volume : c.v) || 0 }; }).filter(function (c) { return Number.isFinite(c.close) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low); });
+  const normalized = candles.map(function (c) {
+    // Phase 9: preserve candle time (ms) so the health dashboard can show
+    // candle freshness. Additive only — chart/scanner ignore this field.
+    let candleTime = Number(c.time !== undefined ? c.time : c.t);
+    if (candleTime > 0 && candleTime < 100000000000) candleTime *= 1000;
+    return { open: Number(c.open !== undefined ? c.open : c.o), high: Number(c.high !== undefined ? c.high : c.h), low: Number(c.low !== undefined ? c.low : c.l), close: Number(c.close !== undefined ? c.close : c.c), volume: Number(c.volume !== undefined ? c.volume : c.v) || 0, time: Number.isFinite(candleTime) && candleTime > 0 ? candleTime : null };
+  }).filter(function (c) { return Number.isFinite(c.close) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low); });
   if (!normalized.length) throw new Error("Proxy candle format was not recognized.");
   return normalized;
 }
@@ -1660,10 +1701,10 @@ async function testWorkerConnection() {
   liveConnection = { state: "checking", reason: "", checkedAt: null };
   updateDataStatus();
   try {
-    const healthRes = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/health", {}, 8000);
-    if (!healthRes.ok) throw new Error("Worker /health returned HTTP " + healthRes.status);
-    const health = await healthRes.json();
-    if (!health || health.status !== "ok") throw new Error("Worker /health did not report ok");
+    // Phase 9: shared health fetch so the dashboard shows Worker version,
+    // provider configuration, and rate limits from this same check.
+    const health = await fetchWorkerHealth();
+    if (!health) throw new Error((typeof healthState !== "undefined" && healthState.worker.error) || "Worker health check failed");
     const quote = await fetchLiveQuoteFromProxy("AAPL");
     liveQuotes["AAPL"] = quote;
     delete liveQuoteErrors["AAPL"];
@@ -2241,14 +2282,9 @@ function recordProviderError(provider, message) {
   renderProviderStatus();
 }
 function renderProviderStatus() {
-  const el = document.getElementById("providerStatus");
-  if (!el) return;
-  el.textContent = Object.keys(providerStatus).map(function (name) {
-    const p = providerStatus[name];
-    if (p.lastOk && (!p.errorAt || p.lastOk >= p.errorAt)) return name + ": OK (last success " + new Date(p.lastOk).toLocaleTimeString() + ")";
-    if (p.lastError) return name + ": error at " + new Date(p.errorAt).toLocaleTimeString() + " (" + p.lastError + ")";
-    return name + ": not checked yet";
-  }).join(" · ");
+  // Phase 9: provider status now renders inside the System Health
+  // dashboard (#providerStatus kept). All existing callers land here.
+  renderHealthDashboard();
 }
 function freshnessLabel(quote) {
   const ageMs = Date.now() - quote.timestamp;
@@ -2289,7 +2325,313 @@ async function fetchCandlesCached(symbol, tf) {
   if (hit && Date.now() - hit.at < CANDLE_CACHE_MS) return hit.candles;
   const candles = await fetchLiveCandlesFromProxy(symbol, tf);
   candleCache[key] = { at: Date.now(), candles: candles };
+  renderHealthDashboard();
   return candles;
+}
+
+/* --- Phase 9: System Health Dashboard ---
+   Read-only view over existing state: Worker /health (version, provider
+   configuration, rate limits — the only backend usage data that exists;
+   usage counts are never invented), providerStatus last success/error,
+   liveQuotes freshness, candleCache contents, and diagLog errors.
+   No keys/secrets are requested, stored, or displayed. Paper-only. */
+var healthState = {
+  worker: { state: "unchecked", version: null, service: null, checkedAt: null, error: null, providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null },
+  diagRunning: false,
+  diagResults: null
+};
+const HEALTH_PROVIDER_KEYS = { "Finnhub": "finnhub", "Twelve Data": "twelveData", "Kraken": "kraken" };
+
+async function fetchWorkerHealth() {
+  const proxy = getProxyUrl();
+  if (!proxy) {
+    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: "no proxy URL saved", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null };
+    renderHealthDashboard();
+    return null;
+  }
+  healthState.worker.state = "checking";
+  renderHealthDashboard();
+  try {
+    const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/health", {}, 8000);
+    if (!res.ok) throw new Error("Worker /health returned HTTP " + res.status);
+    const data = await res.json();
+    if (!data || data.status !== "ok") throw new Error("Worker /health did not report ok");
+    healthState.worker = {
+      state: "connected",
+      version: data.version !== undefined && data.version !== null ? String(data.version) : null,
+      service: data.service ? String(data.service) : null,
+      checkedAt: Date.now(),
+      error: null,
+      providers: data.providers && typeof data.providers === "object" ? data.providers : null,
+      keyConfigured: typeof data.keyConfigured === "boolean" ? data.keyConfigured : null,
+      twelveDataConfigured: typeof data.twelveDataConfigured === "boolean" ? data.twelveDataConfigured : null,
+      rateLimit: data.rateLimit && typeof data.rateLimit === "object" ? data.rateLimit : null
+    };
+    renderHealthDashboard();
+    return data;
+  } catch (err) {
+    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: err.message || "health check failed", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null };
+    logDiag("Worker health check failed: " + healthState.worker.error);
+    renderHealthDashboard();
+    return null;
+  }
+}
+
+async function refreshHealthDashboard() {
+  const btn = document.getElementById("healthRefreshBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+  try {
+    await fetchWorkerHealth();
+  } finally {
+    renderHealthDashboard();
+  }
+  return healthState.worker;
+}
+
+async function runHealthDiagnostic() {
+  if (healthState.diagRunning) return healthState.diagResults;
+  healthState.diagRunning = true;
+  healthState.diagResults = [];
+  renderHealthDashboard();
+  const results = healthState.diagResults;
+  async function step(name, fn) {
+    try {
+      const detail = await fn();
+      results.push({ name: name, ok: true, detail: detail });
+    } catch (err) {
+      results.push({ name: name, ok: false, detail: err.message || "failed" });
+    }
+    renderHealthDashboard();
+  }
+  function quoteStep(symbol, label) {
+    return async function () {
+      const quote = await fetchLiveQuoteFromProxy(symbol);
+      liveQuotes[symbol] = quote;
+      delete liveQuoteErrors[symbol];
+      lastLiveRefreshAt = Date.now();
+      return label + " " + quote.price + " via " + (quote.source || "Worker") + " · " +
+        (quoteIsFresh(quote) ? "fresh" : "stale (market may be closed; never replaced with sample data)");
+    };
+  }
+  await step("Worker health", async function () {
+    const health = await fetchWorkerHealth();
+    if (!health) throw new Error(healthState.worker.error || "health check failed");
+    return (healthState.worker.service || "Worker") + " · version " + (healthState.worker.version || "not reported");
+  });
+  await step("Stock quote (AAPL)", quoteStep("AAPL", "AAPL"));
+  await step("Crypto quote (BTC)", quoteStep("BTC", "BTC"));
+  await step("Forex quote (EUR/USD)", quoteStep("EURUSD", "EUR/USD"));
+  await step("Candles (AAPL 1h)", async function () {
+    // Credit-aware: fetchCandlesCached serves the 60s cache when present,
+    // so a repeat diagnostic inside the window uses no Twelve Data credit.
+    const hit = candleCache["AAPL|1h"];
+    const wasCached = !!(hit && Date.now() - hit.at < CANDLE_CACHE_MS);
+    const candles = await fetchCandlesCached("AAPL", "1h");
+    liveCandles["AAPL"] = candles;
+    return candles.length + " candles via " + providerForCandles("AAPL") + " · " +
+      (wasCached ? "served from 60s cache (no API credit used)" : "fetched live");
+  });
+  healthState.diagRunning = false;
+  const passed = results.filter(function (r) { return r.ok; }).length;
+  logDiag("Diagnostic test: " + passed + "/" + results.length + " passed.");
+  renderHealthDashboard();
+  return results;
+}
+
+function healthAgeText(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 90) return sec + "s ago";
+  const min = Math.round(sec / 60);
+  if (min < 90) return min + "m ago";
+  return Math.round(min / 60) + "h ago";
+}
+function healthDot(stateClass) {
+  return '<span class="health-dot ' + stateClass + '" aria-hidden="true"></span>';
+}
+function healthProviderConfigured(name) {
+  const worker = healthState.worker;
+  if (worker.providers && typeof worker.providers[HEALTH_PROVIDER_KEYS[name]] === "boolean") {
+    return worker.providers[HEALTH_PROVIDER_KEYS[name]];
+  }
+  if (name === "Finnhub") return worker.keyConfigured;
+  if (name === "Twelve Data") return worker.twelveDataConfigured;
+  return null; // Kraken needs no key; only /health providers map reports it
+}
+
+function renderHealthDashboard() {
+  if (typeof healthState === "undefined" || !healthState) return;
+  const workerEl = document.getElementById("healthWorker");
+  if (!workerEl) return;
+  const now = Date.now();
+  const worker = healthState.worker;
+
+  // Worker connection + version
+  let workerDot = "health-unknown", workerText = "Worker: not checked yet";
+  if (worker.state === "checking") { workerDot = "health-checking"; workerText = "Worker: checking…"; }
+  else if (worker.state === "connected") {
+    workerDot = "health-ok";
+    workerText = "Worker: connected" + (worker.version ? " · version " + worker.version : " · version not reported");
+  } else if (worker.state === "failed") {
+    workerDot = "health-err";
+    workerText = "Worker: NOT CONNECTED (" + (worker.error || "check failed") + ")";
+  }
+  workerEl.innerHTML =
+    '<div class="health-row"><span>' + healthDot(workerDot) + escapeHtml(workerText) + '</span>' +
+    '<span class="health-meta">' + escapeHtml(getProxyUrl()) +
+    (worker.checkedAt ? "<br>checked " + escapeHtml(healthAgeText(now - worker.checkedAt)) : "") +
+    "<br>mode: " + escapeHtml(dataMode) + "</span></div>";
+
+  // Providers independently: configured (from /health) + last success/error
+  const providerEl = document.getElementById("providerStatus");
+  if (providerEl) {
+    providerEl.innerHTML = Object.keys(providerStatus).map(function (name) {
+      const p = providerStatus[name];
+      const configured = healthProviderConfigured(name);
+      const configuredText = configured === null ? "configuration unknown (run Refresh Health)"
+        : configured ? "configured on Worker" : "NOT configured on Worker";
+      let dot = "health-unknown", statusText = "not checked yet this session";
+      if (p.lastOk && (!p.errorAt || p.lastOk >= p.errorAt)) {
+        dot = "health-ok";
+        statusText = "OK · last success " + new Date(p.lastOk).toLocaleTimeString() + " (" + healthAgeText(now - p.lastOk) + ")";
+      } else if (p.lastError) {
+        dot = "health-err";
+        statusText = "error " + healthAgeText(now - p.errorAt) + ": " + p.lastError;
+      }
+      return '<div class="health-row"><span>' + healthDot(dot) + "<strong>" + escapeHtml(name) + "</strong></span>" +
+        '<span class="health-meta">' + escapeHtml(configuredText) + "<br>" + escapeHtml(statusText) + "</span></div>";
+    }).join("");
+  }
+
+  // Rate limits: only numbers the backend itself reported in /health.
+  const rateEl = document.getElementById("healthRateLimit");
+  if (rateEl) {
+    const rl = worker.rateLimit;
+    const num = function (v) { return Number.isFinite(Number(v)) && v !== null && v !== undefined ? Number(v) : null; };
+    if (rl && (num(rl.quotePerMinute) !== null || num(rl.candlesPerMinute) !== null || num(rl.healthPerMinute) !== null)) {
+      const parts = [];
+      if (num(rl.quotePerMinute) !== null) parts.push("quotes " + num(rl.quotePerMinute) + "/min");
+      if (num(rl.candlesPerMinute) !== null) parts.push("candles " + num(rl.candlesPerMinute) + "/min");
+      if (num(rl.healthPerMinute) !== null) parts.push("health " + num(rl.healthPerMinute) + "/min");
+      rateEl.textContent = "Worker rate limits (reported by /health, per IP): " + parts.join(" · ") +
+        ". Live usage counts are not provided by the backend, so none are shown.";
+    } else if (worker.state === "connected") {
+      rateEl.textContent = "The Worker did not report rate-limit data in /health, so no limits or usage are shown.";
+    } else {
+      rateEl.textContent = "Rate-limit info comes from the Worker's /health response after a health check. Usage is never estimated.";
+    }
+  }
+
+  // Quote freshness per symbol (60s window, same rule trading uses)
+  const quotesEl = document.getElementById("healthQuotes");
+  if (quotesEl) {
+    const symbols = Object.keys(liveQuotes);
+    Object.keys(liveQuoteErrors).forEach(function (sym) { if (symbols.indexOf(sym) < 0) symbols.push(sym); });
+    if (!symbols.length) {
+      quotesEl.innerHTML = '<div class="health-row"><span>No live quotes fetched yet this session.</span>' +
+        '<span class="health-meta">sample prices are never shown as live</span></div>';
+    } else {
+      let fresh = 0, stale = 0, unavailable = 0;
+      const rows = symbols.sort().map(function (symbol) {
+        const quote = liveQuotes[symbol];
+        if (!quote) {
+          unavailable++;
+          return '<div class="health-row"><span>' + healthDot("health-err") + "<strong>" + escapeHtml(symbol) + "</strong> unavailable</span>" +
+            '<span class="health-meta">' + escapeHtml(liveQuoteErrors[symbol] || "fetch failed") + "</span></div>";
+        }
+        if (quoteIsFresh(quote)) fresh++; else stale++;
+        return '<div class="health-row"><span>' + healthDot(quoteIsFresh(quote) ? "health-ok" : "health-err") +
+          "<strong>" + escapeHtml(symbol) + "</strong> " + escapeHtml(quote.price) + "</span>" +
+          '<span class="health-meta">' + escapeHtml(quote.source || "Worker") + " · " + freshnessLabel(quote) + "</span></div>";
+      }).join("");
+      quotesEl.innerHTML = rows +
+        '<div class="health-row"><span>' + fresh + " fresh · " + stale + " stale · " + unavailable + " unavailable</span>" +
+        '<span class="health-meta">60s freshness window' +
+        (dataMode !== "live" ? "<br>last fetched quotes; app is in simulated mode" : "") + "</span></div>";
+    }
+  }
+
+  // Candle cache contents + freshness
+  const candlesEl = document.getElementById("healthCandles");
+  if (candlesEl) {
+    const keys = Object.keys(candleCache);
+    if (!keys.length) {
+      candlesEl.innerHTML = '<div class="health-row"><span>No candles cached yet this session.</span>' +
+        '<span class="health-meta">60s cache protects Twelve Data credits</span></div>';
+    } else {
+      candlesEl.innerHTML = keys.sort().map(function (key) {
+        const entry = candleCache[key];
+        const ageMs = now - entry.at;
+        const cached = ageMs < CANDLE_CACHE_MS;
+        const list = Array.isArray(entry.candles) ? entry.candles : [];
+        const last = list.length ? list[list.length - 1] : null;
+        const lastText = last && last.time
+          ? "last candle " + new Date(last.time).toLocaleString() + " (" + healthAgeText(now - last.time) + ")"
+          : "last candle time not reported";
+        return '<div class="health-row"><span>' + healthDot(cached ? "health-ok" : "health-unknown") +
+          "<strong>" + escapeHtml(key.replace("|", " · ")) + "</strong> · " + list.length + " candles</span>" +
+          '<span class="health-meta">' + (cached
+            ? "cached · fetched " + healthAgeText(ageMs) + " · expires in " + Math.max(0, Math.ceil((CANDLE_CACHE_MS - ageMs) / 1000)) + "s"
+            : "cache expired · fetched " + healthAgeText(ageMs) + " · next request refetches") +
+          "<br>" + escapeHtml(lastText) + "</span></div>";
+      }).join("");
+    }
+  }
+
+  // Recent provider errors (providerStatus + diagnostics log)
+  const errorsEl = document.getElementById("healthErrors");
+  if (errorsEl) {
+    const rows = [];
+    Object.keys(providerStatus).forEach(function (name) {
+      const p = providerStatus[name];
+      if (p.lastError && p.errorAt && (!p.lastOk || p.errorAt > p.lastOk)) {
+        rows.push({ t: p.errorAt, text: name + ": " + p.lastError });
+      }
+    });
+    diagLog.filter(function (d) { return /error|failed|unavailable/i.test(d.message); })
+      .slice(0, 5)
+      .forEach(function (d) { rows.push({ t: d.t, text: d.message }); });
+    rows.sort(function (a, b) { return b.t - a.t; });
+    errorsEl.innerHTML = rows.length
+      ? rows.slice(0, 6).map(function (row) {
+          return '<div class="health-row"><span>' + healthDot("health-err") + escapeHtml(row.text) + "</span>" +
+            '<span class="health-meta">' + escapeHtml(new Date(row.t).toLocaleTimeString()) + "</span></div>";
+        }).join("")
+      : '<div class="health-row"><span>' + healthDot("health-ok") + "No provider errors recorded this session.</span></div>";
+  }
+
+  // Buttons + diagnostic results
+  const refreshBtn = document.getElementById("healthRefreshBtn");
+  if (refreshBtn && worker.state !== "checking") { refreshBtn.disabled = false; refreshBtn.textContent = "Refresh Health"; }
+  const diagBtn = document.getElementById("healthDiagBtn");
+  if (diagBtn) {
+    diagBtn.disabled = !!healthState.diagRunning;
+    diagBtn.textContent = healthState.diagRunning ? "Running diagnostic…" : "Run Diagnostic Test";
+  }
+  const diagEl = document.getElementById("healthDiagResults");
+  if (diagEl) {
+    if (healthState.diagRunning && !(healthState.diagResults || []).length) {
+      diagEl.innerHTML = '<div class="health-row"><span>' + healthDot("health-checking") + "Diagnostic running…</span></div>";
+    } else if (healthState.diagResults && healthState.diagResults.length) {
+      const passed = healthState.diagResults.filter(function (r) { return r.ok; }).length;
+      diagEl.innerHTML =
+        '<div class="health-subtitle">DIAGNOSTIC RESULT: ' + passed + "/" + healthState.diagResults.length + " PASSED</div>" +
+        healthState.diagResults.map(function (r) {
+          return '<div class="health-row"><span>' + healthDot(r.ok ? "health-ok" : "health-err") +
+            "<strong>" + escapeHtml(r.name) + "</strong>: " + (r.ok ? "PASS" : "FAIL") + "</span>" +
+            '<span class="health-meta">' + escapeHtml(r.detail) + "</span></div>";
+        }).join("");
+    } else {
+      diagEl.innerHTML = "";
+    }
+  }
+}
+// Keep freshness ages honest between refreshes without any network calls.
+if (typeof setInterval !== "undefined") {
+  const healthAgeTimer = setInterval(function () {
+    if (typeof document !== "undefined" && document.hidden) return;
+    renderHealthDashboard();
+  }, 15000);
+  if (healthAgeTimer && healthAgeTimer.unref) healthAgeTimer.unref();
 }
 
 /* --- Auto-refresh with backoff (live mode only, pauses when tab hidden) --- */
