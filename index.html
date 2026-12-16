@@ -193,6 +193,16 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 .health-dash .trade-buttons { margin-top: 12px; }
 .health-dash button.secondary { width: 100%; min-height: 44px; }
 .health-dash button.secondary:disabled { opacity: .55; cursor: default; }
+/* Phase 9F/9E intelligence */
+.intel { min-width: 0; }
+.intel h3 { color: var(--purple); font-size: 13px; letter-spacing: .05em; margin: 18px 0 6px; }
+.intel h3:first-child { margin-top: 4px; }
+.intel .health-row { align-items: flex-start; }
+.intel button.primary, .intel button.secondary { min-height: 44px; width: 100%; margin-top: 10px; }
+.intel .trade-buttons button { width: 100%; }
+.intel-warn { color: var(--red); }
+.intel-ok { color: var(--green); }
+.intel-explain { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 6px 0 10px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -479,6 +489,39 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   </div>
   <div id="signalBreakdown"></div>
   <div class="card"><label class="label" for="scannerTimeframe">Scanner timeframe (illustrative)</label><select id="scannerTimeframe" onchange="scanMarket()"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1D</option></select></div><div id="scanResults"></div>
+  <h2>Market Intelligence (Phase 9E)</h2>
+  <div class="card intel" id="marketIntel">
+    <div class="label">RULE-BASED CALCULATIONS — NOT REAL AI, NOT PREDICTIONS</div>
+    <p class="notice">Multi-timeframe trend, patterns, indicator votes, and a transparent confidence score, calculated only from candles actually available to the app. In live mode candles are fetched through your Worker only when you tap a button (60s cache reused; each uncached stock/forex timeframe uses one Twelve Data credit, crypto via Kraken uses none). In simulated mode sample candles are used and labelled sample. Stale or missing data is labelled, never filled in.</p>
+    <label class="label" for="intelSymbol">Symbol</label>
+    <select id="intelSymbol">
+      <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&amp;P 500 ETF Trust</option>
+      <option value="QQQ">QQQ · Nasdaq 100 ETF</option><option value="DIA">DIA · Dow Jones ETF</option><option value="IWM">IWM · Russell 2000 ETF</option><option value="GLD">GLD · Gold ETF</option>
+      <option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="EURUSD">EUR/USD · Forex</option>
+    </select>
+    <button class="primary" onclick="runMarketIntel()">MULTI-TIMEFRAME + PATTERNS + CONFIDENCE</button>
+    <div id="intelMtf" class="health-list"></div>
+    <div id="intelPatterns" class="health-list"></div>
+    <div id="intelConfidence" class="health-list"></div>
+    <h3>CORRELATION (1H, WATCHLIST)</h3>
+    <p class="intel-explain">Pearson correlation of hourly percentage returns between your watchlist symbols. Needs at least 20 overlapping returns per pair; pairs with less are labelled insufficient. Tapping may fetch up to 6 symbols (cache reused).</p>
+    <button class="secondary" onclick="runCorrelation()">RUN CORRELATION CHECK</button>
+    <div id="intelCorrelation" class="health-list"></div>
+    <h3>STRATEGY BACKTEST (EMA 9/21 CROSS, LONG ONLY)</h3>
+    <p class="intel-explain">Simulates buying when EMA 9 crosses above EMA 21 and selling on the opposite cross, executed at the next candle close, with the app's 0.5% simulated fee each side, on the selected symbol's available 1h candles. Past simulated results do not predict future results.</p>
+    <button class="secondary" onclick="runBacktest()">RUN BACKTEST (1H CANDLES)</button>
+    <div id="intelBacktest" class="health-list"></div>
+    <h3>MARKET REPLAY (1H CANDLES)</h3>
+    <p class="intel-explain">Step through the selected symbol's available 1h candles one at a time. Indicators at each step use only candles up to that step — no future data.</p>
+    <div class="trade-buttons">
+      <button class="secondary" onclick="startReplay()">LOAD REPLAY</button>
+      <button class="secondary" onclick="stepReplay()">STEP FORWARD</button>
+    </div>
+    <button class="secondary" onclick="resetReplay()">RESET REPLAY</button>
+    <div id="intelReplay" class="health-list"></div>
+    <h3>TRADE COACHING (FROM YOUR SIMULATED HISTORY)</h3>
+    <div id="intelCoaching" class="health-list"></div>
+  </div>
 </section>
 
 <!-- ================= RISK CALCULATOR ================= -->
@@ -508,6 +551,22 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <button class="primary" onclick="saveRiskSettings()">SAVE RISK SETTINGS</button>
     <div id="riskSettingsResult" class="notice"></div>
     <div id="riskWarnings" class="notice"></div>
+  </div>
+  <h2>Advanced Risk Intelligence (Phase 9F)</h2>
+  <div class="card intel" id="riskIntel">
+    <p class="notice">Rule-based calculations from your actual simulated account data (equity snapshots, closed trades, open positions). Nothing here is AI, a prediction, or financial advice. Paper trading only.</p>
+    <h3>DRAWDOWN</h3>
+    <div id="riDrawdown" class="health-list"></div>
+    <h3>DAILY &amp; WEEKLY PERFORMANCE</h3>
+    <div id="riPeriods" class="health-list"></div>
+    <h3>EXPOSURE &amp; CONCENTRATION</h3>
+    <div id="riExposure" class="health-list"></div>
+    <h3>STREAKS &amp; WIN RATE</h3>
+    <div id="riStreaks" class="health-list"></div>
+    <h3>RISK WARNINGS</h3>
+    <div id="riWarnings" class="health-list"></div>
+    <h3>JOURNAL INSIGHTS &amp; SCORECARD</h3>
+    <div id="riScorecard" class="health-list"></div>
   </div>
 </section>
 
@@ -3055,6 +3114,654 @@ function previewImport(text) {
     orders: a.orders.length, watchlist: a.watchlist.length, alerts: a.alerts.length,
     exportedAt: parsed && parsed.exportedAt ? String(parsed.exportedAt) : null };
 }
+
+/* ================= PHASE 9F/9E: RISK + MARKET INTELLIGENCE =================
+   Rule-based calculations only — NOT real AI, not predictions, no broker,
+   no automatic trading. Every number comes from actual account state
+   (equity snapshots, closed-trade history, open positions) or candles
+   actually available to the app (Worker live candles in live mode, clearly
+   labelled sample candles in simulated mode). Missing/stale/sample data is
+   labelled, never fabricated. Pure calc functions are separated from DOM
+   rendering so they can be unit-tested with known scenarios. */
+
+function intelRow(label, value, meta) {
+  return '<div class="health-row"><span>' + escapeHtml(label) + '</span>' +
+    '<span class="health-meta"><strong style="color:var(--silver)">' + escapeHtml(value) + '</strong>' +
+    (meta ? '<br>' + escapeHtml(meta) : '') + '</span></div>';
+}
+function intelExplain(text) { return '<p class="intel-explain">' + escapeHtml(text) + '</p>'; }
+function signedMoney(n) { return (n >= 0 ? "+" : "-") + money(Math.abs(n)); }
+function signedPct(n) { return (n >= 0 ? "+" : "") + n.toFixed(2) + "%"; }
+
+/* --- 9F pure calculations --- */
+// Max drawdown: largest peak-to-trough fall in the equity snapshot series.
+function calcDrawdown(points) {
+  const pts = (points || []).filter(function (p) { return p && Number.isFinite(Number(p.equity)); })
+    .map(function (p) { return { t: Number(p.t) || 0, equity: Number(p.equity) }; })
+    .sort(function (a, b) { return a.t - b.t; });
+  if (pts.length < 2) return { ok: false, points: pts.length, reason: "Not enough equity snapshots yet (need at least 2, have " + pts.length + "). Drawdown is not estimated from missing data." };
+  let peak = pts[0], maxDD = 0, maxDDPct = 0, trough = null, peakAtDD = null;
+  pts.forEach(function (p) {
+    if (p.equity > peak.equity) peak = p;
+    const dd = peak.equity - p.equity;
+    if (dd > maxDD) { maxDD = dd; maxDDPct = peak.equity > 0 ? dd / peak.equity * 100 : 0; trough = p; peakAtDD = peak; }
+  });
+  const last = pts[pts.length - 1];
+  const peakAll = pts.reduce(function (a, p) { return p.equity > a.equity ? p : a; }, pts[0]);
+  const currentDD = Math.max(0, peakAll.equity - last.equity);
+  const spanDays = (last.t - pts[0].t) / 86400000;
+  return { ok: true, points: pts.length, spanDays: spanDays, sparse: pts.length < 10 || spanDays < 1,
+    maxDD: maxDD, maxDDPct: maxDDPct, peakEquity: peakAtDD ? peakAtDD.equity : peakAll.equity,
+    troughEquity: trough ? trough.equity : last.equity,
+    currentDD: currentDD, currentDDPct: peakAll.equity > 0 ? currentDD / peakAll.equity * 100 : 0,
+    peakAll: peakAll.equity, lastEquity: last.equity };
+}
+// Period performance from snapshots: baseline = last snapshot at/before the
+// period start; if none, earliest snapshot inside the period (labelled
+// partial). No snapshots in range = insufficient, never invented.
+function calcPeriodPerformance(points, periodMs, now) {
+  const pts = (points || []).filter(function (p) { return p && Number.isFinite(Number(p.equity)) && Number.isFinite(Number(p.t)); })
+    .map(function (p) { return { t: Number(p.t), equity: Number(p.equity) }; })
+    .sort(function (a, b) { return a.t - b.t; });
+  if (pts.length < 2) return { ok: false, reason: "Not enough equity snapshots (have " + pts.length + ", need 2+)." };
+  const start = now - periodMs;
+  let baseline = null, partial = false;
+  pts.forEach(function (p) { if (p.t <= start) baseline = p; });
+  if (!baseline) { baseline = pts[0]; partial = true; }
+  const last = pts[pts.length - 1];
+  if (last.t <= baseline.t) return { ok: false, reason: "No snapshot newer than the period baseline yet." };
+  const change = last.equity - baseline.equity;
+  return { ok: true, partial: partial, baselineEquity: baseline.equity, lastEquity: last.equity,
+    change: change, changePct: baseline.equity > 0 ? change / baseline.equity * 100 : 0,
+    fromT: baseline.t, toT: last.t,
+    inPeriod: pts.filter(function (p) { return p.t > start; }).length };
+}
+// Exposure/concentration from open positions valued by the app.
+function calcExposure(positions, cash, valueOf) {
+  const bySymbol = {};
+  let invested = 0;
+  (positions || []).forEach(function (pos) {
+    const v = Number(valueOf(pos)) || 0;
+    bySymbol[pos.symbol] = (bySymbol[pos.symbol] || 0) + v;
+    invested += v;
+  });
+  const equity = cash + invested;
+  const rows = Object.keys(bySymbol).map(function (sym) {
+    return { symbol: sym, value: bySymbol[sym], pctEquity: equity > 0 ? bySymbol[sym] / equity * 100 : 0 };
+  }).sort(function (a, b) { return b.value - a.value; });
+  const hhi = rows.reduce(function (s, r) { const share = invested > 0 ? r.value / invested : 0; return s + share * share; }, 0);
+  return { equity: equity, cash: cash, cashPct: equity > 0 ? cash / equity * 100 : 0,
+    invested: invested, investedPct: equity > 0 ? invested / equity * 100 : 0,
+    rows: rows, largest: rows.length ? rows[0] : null, hhi: hhi,
+    concentration: !rows.length ? "none" : (hhi >= 0.5 ? "high" : (hhi >= 0.25 ? "moderate" : "diversified")) };
+}
+// Streaks/win rate. History is stored newest-first; reverse to chronological.
+function calcStreaks(history) {
+  const trades = (history || []).slice().reverse()
+    .map(function (t) { return Number(t.net) || 0; });
+  if (!trades.length) return { ok: false, reason: "No closed simulated trades yet." };
+  const wins = trades.filter(function (n) { return n > 0; }).length;
+  const losses = trades.filter(function (n) { return n < 0; }).length;
+  let maxWin = 0, maxLoss = 0, runWin = 0, runLoss = 0;
+  trades.forEach(function (n) {
+    if (n > 0) { runWin++; runLoss = 0; } else if (n < 0) { runLoss++; runWin = 0; } else { runWin = 0; runLoss = 0; }
+    maxWin = Math.max(maxWin, runWin); maxLoss = Math.max(maxLoss, runLoss);
+  });
+  let current = 0, currentType = "none";
+  for (let i = trades.length - 1; i >= 0; i--) {
+    const type = trades[i] > 0 ? "win" : (trades[i] < 0 ? "loss" : "flat");
+    if (currentType === "none") { currentType = type; current = 1; }
+    else if (type === currentType) current++;
+    else break;
+  }
+  return { ok: true, trades: trades.length, wins: wins, losses: losses,
+    winRate: trades.length ? wins / trades.length * 100 : 0,
+    maxWinStreak: maxWin, maxLossStreak: maxLoss,
+    currentStreak: current, currentType: currentType };
+}
+// Journal scorecard from closed trades.
+function calcScorecard(history) {
+  const trades = history || [];
+  if (!trades.length) return { ok: false, reason: "No closed simulated trades yet — scorecard needs actual trade history." };
+  const wins = trades.filter(function (t) { return t.net > 0; });
+  const losses = trades.filter(function (t) { return t.net < 0; });
+  const grossWin = wins.reduce(function (s, t) { return s + t.net; }, 0);
+  const grossLoss = Math.abs(losses.reduce(function (s, t) { return s + t.net; }, 0));
+  const avgWin = wins.length ? grossWin / wins.length : 0;
+  const avgLoss = losses.length ? -grossLoss / losses.length : 0;
+  const winRate = wins.length / trades.length;
+  const expectancy = winRate * avgWin + (1 - winRate) * avgLoss;
+  const best = trades.reduce(function (a, t) { return t.net > a.net ? t : a; }, trades[0]);
+  const worst = trades.reduce(function (a, t) { return t.net < a.net ? t : a; }, trades[0]);
+  const noted = trades.filter(function (t) { return t.note && String(t.note).trim(); }).length;
+  const bySymbol = {};
+  trades.forEach(function (t) { bySymbol[t.symbol] = (bySymbol[t.symbol] || 0) + (Number(t.net) || 0); });
+  return { ok: true, trades: trades.length, wins: wins.length, losses: losses.length,
+    winRate: winRate * 100, avgWin: avgWin, avgLoss: avgLoss,
+    profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
+    expectancy: expectancy, best: best, worst: worst,
+    realized: trades.reduce(function (s, t) { return s + (Number(t.net) || 0); }, 0),
+    fees: trades.reduce(function (s, t) { return s + (Number(t.fees) || 0); }, 0),
+    noteCoverage: noted / trades.length * 100, bySymbol: bySymbol };
+}
+// Risk warnings from existing settings + calculated state. Warnings only.
+function calcRiskWarnings(input) {
+  const warnings = [];
+  const equity = input.equity;
+  if (input.largest && input.largest.pctEquity > input.maxExposurePct)
+    warnings.push("Largest position " + input.largest.symbol + " is " + input.largest.pctEquity.toFixed(1) + "% of equity, above your max exposure setting of " + input.maxExposurePct + "% per trade.");
+  if (input.largest && input.largest.pctEquity > 50)
+    warnings.push("Concentration: over half your simulated equity is in " + input.largest.symbol + ". A 10% drop in it alone would cost about " + money(input.largest.value * 0.1) + ".");
+  const dailyLimit = STARTING_CASH * input.dailyLossPct / 100;
+  if (input.todayRealized <= -dailyLimit)
+    warnings.push("Today's simulated realized P/L " + signedMoney(input.todayRealized) + " has reached your daily loss limit of -" + money(dailyLimit) + " (" + input.dailyLossPct + "% of the $300 start).");
+  else if (input.todayRealized < 0 && input.todayRealized <= -dailyLimit / 2)
+    warnings.push("Today's simulated realized P/L " + signedMoney(input.todayRealized) + " is over halfway to your daily loss limit of -" + money(dailyLimit) + ".");
+  if (input.drawdown && input.drawdown.ok && input.drawdown.currentDDPct >= 10)
+    warnings.push("Current drawdown is " + input.drawdown.currentDDPct.toFixed(1) + "% below your peak equity. Recovering a 10% fall needs an 11.1% gain just to break even.");
+  else if (input.drawdown && input.drawdown.ok && input.drawdown.currentDDPct >= 5)
+    warnings.push("Current drawdown is " + input.drawdown.currentDDPct.toFixed(1) + "% below your peak equity.");
+  if (input.streaks && input.streaks.ok && input.streaks.currentType === "loss" && input.streaks.currentStreak >= 3)
+    warnings.push("You are on a " + input.streaks.currentStreak + "-trade simulated losing streak. Streaks happen by chance too; consider reviewing size and setup quality before the next paper trade.");
+  if (input.investedPct > 90)
+    warnings.push("Portfolio exposure is " + input.investedPct.toFixed(1) + "% of equity — almost no cash buffer.");
+  const riskBudget = equity * input.riskPerTradePct / 100;
+  if (input.largest && input.largest.value * 0.01 > riskBudget && riskBudget > 0)
+    warnings.push("A 1% adverse move in " + input.largest.symbol + " (" + money(input.largest.value * 0.01) + ") exceeds your " + input.riskPerTradePct + "% per-trade risk budget (" + money(riskBudget) + "). Position value is not the same as risk, but size drives how fast losses grow.");
+  return warnings;
+}
+// Coaching from actual recorded trades only.
+function calcCoaching(history) {
+  const trades = (history || []).slice().reverse(); // chronological
+  if (trades.length < 5) return { ok: false, reason: "Not enough simulated trade history for coaching yet (have " + trades.length + " closed trades, need 5+). Coaching is based only on your recorded trades, so nothing is guessed." };
+  const insights = [];
+  const notional = function (t) { return Math.abs((Number(t.qty) || 0) * (Number(t.entry) || 0)); };
+  const wins = trades.filter(function (t) { return t.net > 0; });
+  const losses = trades.filter(function (t) { return t.net < 0; });
+  const avg = function (arr, f) { return arr.length ? arr.reduce(function (s, t) { return s + f(t); }, 0) / arr.length : 0; };
+  if (wins.length && losses.length) {
+    const wN = avg(wins, notional), lN = avg(losses, notional);
+    if (lN > wN * 1.5 && wN > 0) insights.push("Your losing trades were sized larger on average (" + money(lN) + " entry value) than your winners (" + money(wN) + "). Bigger size on losers is the fastest way to give back gains — consider consistent paper position sizing.");
+    else if (wN > lN * 1.5 && lN > 0) insights.push("Your winning trades were sized larger on average (" + money(wN) + ") than your losers (" + money(lN) + "). That sizing pattern helped your simulated results; keep checking it is deliberate, not luck.");
+  }
+  let afterLoss = 0, afterLossWins = 0;
+  for (let i = 1; i < trades.length; i++) {
+    if (trades[i - 1].net < 0) { afterLoss++; if (trades[i].net > 0) afterLossWins++; }
+  }
+  if (afterLoss >= 3) insights.push("Trades taken right after a loss: " + afterLoss + ", of which " + afterLossWins + " won (" + Math.round(afterLossWins / afterLoss * 100) + "%). Compare that with your overall win rate to check for revenge-trading patterns.");
+  const bySymbol = {};
+  trades.forEach(function (t) { bySymbol[t.symbol] = (bySymbol[t.symbol] || 0) + (Number(t.net) || 0); });
+  const syms = Object.keys(bySymbol);
+  if (syms.length > 1) {
+    const worstSym = syms.reduce(function (a, s) { return bySymbol[s] < bySymbol[a] ? s : a; }, syms[0]);
+    const bestSym = syms.reduce(function (a, s) { return bySymbol[s] > bySymbol[a] ? s : a; }, syms[0]);
+    if (bySymbol[worstSym] < 0) insights.push("Weakest symbol so far: " + worstSym + " (" + signedMoney(bySymbol[worstSym]) + " realized). Strongest: " + bestSym + " (" + signedMoney(bySymbol[bestSym]) + "). Small samples mislead — treat this as a prompt to review, not proof.");
+  }
+  const noted = trades.filter(function (t) { return t.note && String(t.note).trim(); }).length;
+  if (noted / trades.length < 0.5) insights.push("Only " + noted + " of " + trades.length + " closed trades have a journal note. Notes are what turn paper trades into lessons — add the setup and exit reason while it is fresh.");
+  const fees = trades.reduce(function (s, t) { return s + (Number(t.fees) || 0); }, 0);
+  const realized = trades.reduce(function (s, t) { return s + (Number(t.net) || 0); }, 0);
+  if (fees > 0) insights.push("Simulated fees total " + money(fees) + " across " + trades.length + " trades (net realized " + signedMoney(realized) + " after fees). Frequent small trades pay the 0.5% fee twice — check whether trade frequency is eating the edge.");
+  if (!insights.length) insights.push("No strong sizing, streak, or concentration pattern stands out in your " + trades.length + " recorded trades yet. Keep journaling; patterns need sample size.");
+  return { ok: true, trades: trades.length, insights: insights };
+}
+
+/* --- 9E pure calculations --- */
+function closesOf(candles) { return (candles || []).map(function (c) { return Number(c.close); }).filter(Number.isFinite); }
+// Indicator votes: each -1/0/+1 with explanation; unavailable = 0 + labelled.
+function indicatorVotes(candles) {
+  const values = closesOf(candles);
+  const votes = [];
+  if (values.length < 5) return { ok: false, reason: "Not enough candles for indicator votes (have " + values.length + ", need 5+).", votes: [] };
+  const last = values[values.length - 1];
+  if (values.length >= 21) {
+    const e9 = emaSeries(values, 9), e21 = emaSeries(values, 21);
+    const a = e9[e9.length - 1], b = e21[e21.length - 1];
+    votes.push({ name: "EMA trend (9 vs 21)", weight: 25, vote: a > b ? 1 : (a < b ? -1 : 0),
+      text: "EMA 9 " + a.toFixed(4) + " vs EMA 21 " + b.toFixed(4) + " — short-term average " + (a > b ? "above" : (a < b ? "below" : "equal to")) + " the longer one." });
+  } else votes.push({ name: "EMA trend (9 vs 21)", weight: 25, vote: 0, unavailable: true, text: "Needs 21+ candles, have " + values.length + " — scored neutral, not guessed." });
+  if (values.length > 14) {
+    const rsi = rsiValue(values);
+    votes.push({ name: "RSI 14 momentum", weight: 15, vote: rsi > 55 ? 1 : (rsi < 45 ? -1 : 0),
+      text: "RSI " + rsi.toFixed(1) + (rsi > 70 ? " — overbought zone, reversal risk higher." : (rsi < 30 ? " — oversold zone, bounce possible not guaranteed." : " — " + (rsi > 55 ? "bullish momentum zone." : (rsi < 45 ? "bearish momentum zone." : "neutral zone.")))) });
+  } else votes.push({ name: "RSI 14 momentum", weight: 15, vote: 0, unavailable: true, text: "Needs 15+ candles, have " + values.length + " — scored neutral." });
+  if (values.length >= 35) {
+    const e12 = emaSeries(values, 12), e26 = emaSeries(values, 26);
+    const macdLine = values.map(function (_, i) { return e12[i] - e26[i]; });
+    const signal = emaSeries(macdLine, 9);
+    const hist = macdLine[macdLine.length - 1] - signal[signal.length - 1];
+    votes.push({ name: "MACD histogram", weight: 25, vote: hist > 0 ? 1 : (hist < 0 ? -1 : 0),
+      text: "MACD minus its 9-period signal = " + hist.toFixed(4) + " — momentum " + (hist > 0 ? "accelerating upward." : (hist < 0 ? "accelerating downward." : "flat.")) });
+  } else votes.push({ name: "MACD histogram", weight: 25, vote: 0, unavailable: true, text: "Needs 35+ candles for a meaningful signal line, have " + values.length + " — scored neutral." });
+  const vols = (candles || []).map(function (c) { return Number(c.volume) || 0; });
+  const totalVol = vols.reduce(function (s, v) { return s + v; }, 0);
+  if (totalVol > 0) {
+    let pv = 0;
+    (candles || []).forEach(function (c) { pv += ((Number(c.high) + Number(c.low) + Number(c.close)) / 3) * (Number(c.volume) || 0); });
+    const vwap = pv / totalVol;
+    votes.push({ name: "Price vs VWAP", weight: 15, vote: last > vwap ? 1 : (last < vwap ? -1 : 0),
+      text: "Last close " + last.toFixed(4) + " vs volume-weighted average price " + vwap.toFixed(4) + " over these candles." });
+  } else votes.push({ name: "Price vs VWAP", weight: 15, vote: 0, unavailable: true, text: "No volume in these candles — VWAP cannot be calculated, scored neutral." });
+  if (values.length >= 20) {
+    const sma20 = smaAt(values, values.length - 1, 20);
+    votes.push({ name: "Price vs SMA 20", weight: 20, vote: last > sma20 ? 1 : (last < sma20 ? -1 : 0),
+      text: "Last close " + last.toFixed(4) + " vs 20-period average " + sma20.toFixed(4) + "." });
+  } else votes.push({ name: "Price vs SMA 20", weight: 20, vote: 0, unavailable: true, text: "Needs 20+ candles, have " + values.length + " — scored neutral." });
+  return { ok: true, votes: votes };
+}
+// Confidence = weighted agreement of available votes. NOT a probability.
+function confidenceFromVotes(votes) {
+  const available = (votes || []).filter(function (v) { return !v.unavailable; });
+  const totalWeight = available.reduce(function (s, v) { return s + v.weight; }, 0);
+  if (!totalWeight) return { ok: false, reason: "No indicator had enough data — confidence cannot be calculated and is not invented." };
+  const contributions = available.map(function (v) {
+    return { name: v.name, weight: v.weight, vote: v.vote, points: v.weight * v.vote / totalWeight * 100 };
+  });
+  const score = contributions.reduce(function (s, c) { return s + c.points; }, 0);
+  const agree = available.filter(function (v) { return v.vote !== 0 && Math.sign(v.vote) === Math.sign(score); }).length;
+  return { ok: true, score: score, confidence: Math.abs(score), contributions: contributions,
+    direction: score >= 20 ? "bullish lean" : (score <= -20 ? "bearish lean" : "mixed / no lean"),
+    agreeing: agree, voting: available.filter(function (v) { return v.vote !== 0; }).length,
+    availableCount: available.length, totalCount: (votes || []).length };
+}
+// Trend classification for one timeframe's candles.
+function trendOf(candles) {
+  const values = closesOf(candles);
+  if (values.length < 21) return { ok: false, candles: values.length, reason: "Needs 21+ candles, have " + values.length + "." };
+  const e9 = emaSeries(values, 9), e21 = emaSeries(values, 21);
+  const last = values[values.length - 1];
+  const gapPct = (e9[e9.length - 1] - e21[e21.length - 1]) / last * 100;
+  const slopePct = values.length >= 6 ? (last - values[values.length - 6]) / values[values.length - 6] * 100 : 0;
+  const direction = gapPct > 0.05 ? "up" : (gapPct < -0.05 ? "down" : "flat");
+  const strength = Math.abs(gapPct) >= 1 ? "strong" : (Math.abs(gapPct) >= 0.3 ? "moderate" : "weak");
+  return { ok: true, candles: values.length, direction: direction, strength: strength,
+    gapPct: gapPct, slopePct: slopePct, last: last };
+}
+// Rule-based pattern detection with explicit criteria.
+function detectPatterns(candles) {
+  const cs = candles || [];
+  const values = closesOf(cs);
+  const out = [];
+  if (values.length < 20) return { ok: false, reason: "Pattern checks need 20+ candles, have " + values.length + ". Nothing is detected from insufficient data.", patterns: [] };
+  const highs = cs.map(function (c) { return Number(c.high); });
+  const lows = cs.map(function (c) { return Number(c.low); });
+  const last = values[values.length - 1];
+  // Higher highs / higher lows (or lower) across two halves of last 20.
+  const h1 = Math.max.apply(null, highs.slice(-20, -10)), h2 = Math.max.apply(null, highs.slice(-10));
+  const l1 = Math.min.apply(null, lows.slice(-20, -10)), l2 = Math.min.apply(null, lows.slice(-10));
+  out.push({ name: "Higher highs + higher lows", detected: h2 > h1 && l2 > l1,
+    criteria: "Highest high and lowest low of the last 10 candles both above the prior 10 (high " + h2.toFixed(4) + " vs " + h1.toFixed(4) + ", low " + l2.toFixed(4) + " vs " + l1.toFixed(4) + ")." });
+  out.push({ name: "Lower highs + lower lows", detected: h2 < h1 && l2 < l1,
+    criteria: "Highest high and lowest low of the last 10 candles both below the prior 10." });
+  // Breakout vs prior 20 (excluding last candle).
+  const priorHigh = Math.max.apply(null, highs.slice(-21, -1));
+  const priorLow = Math.min.apply(null, lows.slice(-21, -1));
+  out.push({ name: "Breakout above 20-candle high", detected: last > priorHigh,
+    criteria: "Last close " + last.toFixed(4) + " vs highest high of prior 20 candles " + priorHigh.toFixed(4) + "." });
+  out.push({ name: "Breakdown below 20-candle low", detected: last < priorLow,
+    criteria: "Last close " + last.toFixed(4) + " vs lowest low of prior 20 candles " + priorLow.toFixed(4) + "." });
+  const rangePct = (priorHigh - priorLow) / last * 100;
+  out.push({ name: "Tight range (consolidation)", detected: rangePct < 2 && last <= priorHigh && last >= priorLow,
+    criteria: "Prior 20-candle range is " + rangePct.toFixed(2) + "% of price; under 2% with price still inside counts as tight." });
+  // Double top/bottom approximation: two swing extrema within 0.5%, >=5 apart.
+  function swings(arr, isHigh) {
+    const pts = [];
+    for (let i = 2; i < arr.length - 2; i++) {
+      const win = arr.slice(i - 2, i + 3);
+      if (isHigh ? arr[i] === Math.max.apply(null, win) : arr[i] === Math.min.apply(null, win)) pts.push({ i: i, v: arr[i] });
+    }
+    return pts;
+  }
+  function doubleCheck(pts) {
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      if (pts[j].i - pts[i].i >= 5 && Math.abs(pts[j].v - pts[i].v) / pts[i].v <= 0.005) return [pts[i], pts[j]];
+    }
+    return null;
+  }
+  const dt = doubleCheck(swings(highs.slice(-40), true));
+  out.push({ name: "Double top (approx.)", detected: !!dt,
+    criteria: dt ? "Two swing highs within 0.5% of each other (" + dt[0].v.toFixed(4) + " and " + dt[1].v.toFixed(4) + "), at least 5 candles apart, in the last 40 candles. Approximation only — confirmation would need a break below the neckline between them." : "No two swing highs within 0.5%, 5+ candles apart, in the last 40 candles." });
+  const db = doubleCheck(swings(lows.slice(-40), false));
+  out.push({ name: "Double bottom (approx.)", detected: !!db,
+    criteria: db ? "Two swing lows within 0.5% of each other (" + db[0].v.toFixed(4) + " and " + db[1].v.toFixed(4) + "), at least 5 candles apart, in the last 40 candles. Approximation only — confirmation would need a break above the neckline between them." : "No two swing lows within 0.5%, 5+ candles apart, in the last 40 candles." });
+  // EMA cross (20/50 available-data version; 50/200 needs 200 candles).
+  if (values.length >= 50) {
+    const e20 = emaSeries(values, 20), e50 = emaSeries(values, 50);
+    const nowAbove = e20[e20.length - 1] > e50[e50.length - 1];
+    let crossed = null;
+    for (let i = values.length - 1; i > Math.max(50, values.length - 6); i--) {
+      if ((e20[i - 1] - e50[i - 1]) * (e20[i] - e50[i]) < 0) { crossed = e20[i] > e50[i] ? "bullish cross (EMA 20 crossed above EMA 50)" : "bearish cross (EMA 20 crossed below EMA 50)"; break; }
+    }
+    out.push({ name: "EMA 20/50 cross (recent)", detected: !!crossed,
+      criteria: crossed ? crossed + " within the last 5 candles. The classic golden/death cross uses EMA 50/200 and needs 200+ candles; the app receives at most 100, so it is not claimed." : "No EMA 20/50 cross in the last 5 candles (EMA 20 currently " + (nowAbove ? "above" : "below") + " EMA 50). Golden/death cross (50/200) needs 200+ candles and is not claimed." });
+  } else {
+    out.push({ name: "EMA 20/50 cross (recent)", detected: false, unavailable: true,
+      criteria: "Needs 50+ candles, have " + values.length + " — not checked." });
+  }
+  return { ok: true, patterns: out };
+}
+// Pearson correlation of percentage returns; align by time when present.
+function calcCorrelation(candlesA, candlesB, minN) {
+  minN = minN || 20;
+  function returnsByKey(candles) {
+    const map = {};
+    const list = candles || [];
+    for (let i = 1; i < list.length; i++) {
+      const prev = Number(list[i - 1].close), cur = Number(list[i].close);
+      if (!Number.isFinite(prev) || !Number.isFinite(cur) || prev <= 0) continue;
+      const key = list[i].time ? "t" + list[i].time : "i" + (i - list.length);
+      map[key] = (cur - prev) / prev * 100;
+    }
+    return map;
+  }
+  const a = returnsByKey(candlesA), b = returnsByKey(candlesB);
+  const keys = Object.keys(a).filter(function (k) { return k in b; });
+  if (keys.length < minN) return { ok: false, n: keys.length, reason: "Only " + keys.length + " overlapping returns (need " + minN + "+) — correlation not calculated from too little data." };
+  const xs = keys.map(function (k) { return a[k]; }), ys = keys.map(function (k) { return b[k]; });
+  const mx = xs.reduce(function (s, v) { return s + v; }, 0) / xs.length;
+  const my = ys.reduce(function (s, v) { return s + v; }, 0) / ys.length;
+  let num = 0, dx = 0, dy = 0;
+  xs.forEach(function (x, i) { num += (x - mx) * (ys[i] - my); dx += (x - mx) * (x - mx); dy += (ys[i] - my) * (ys[i] - my); });
+  if (dx === 0 || dy === 0) return { ok: false, n: keys.length, reason: "One series never moved — correlation is undefined." };
+  const r = num / Math.sqrt(dx * dy);
+  return { ok: true, n: keys.length, r: r,
+    strength: Math.abs(r) >= 0.7 ? "strong" : (Math.abs(r) >= 0.4 ? "moderate" : (Math.abs(r) >= 0.2 ? "weak" : "very weak / none")) };
+}
+// EMA-cross backtest, long only, next-close execution, app fee each side.
+function backtestEmaCross(candles, fast, slow, feeRate) {
+  fast = fast || 9; slow = slow || 21; feeRate = feeRate === undefined ? FEE_RATE : feeRate;
+  const values = closesOf(candles);
+  if (values.length < slow + 5) return { ok: false, reason: "Backtest needs at least " + (slow + 5) + " candles, have " + values.length + ". No result is fabricated." };
+  const eF = emaSeries(values, fast), eS = emaSeries(values, slow);
+  let cash = 100, units = 0, entryPrice = null, trades = [];
+  const equityCurve = [];
+  for (let i = 0; i < values.length; i++) {
+    if (i >= slow && i + 1 < values.length) {
+      const crossUp = eF[i - 1] <= eS[i - 1] && eF[i] > eS[i];
+      const crossDown = eF[i - 1] >= eS[i - 1] && eF[i] < eS[i];
+      const execPrice = values[i + 1]; // next candle close: no lookahead
+      if (crossUp && units === 0) {
+        units = cash * (1 - feeRate) / execPrice; entryPrice = execPrice; cash = 0;
+      } else if (crossDown && units > 0) {
+        const proceeds = units * execPrice * (1 - feeRate);
+        trades.push({ entry: entryPrice, exit: execPrice, returnPct: (proceeds / (units * entryPrice / (1 - feeRate)) - 1) * 100 });
+        cash = proceeds; units = 0; entryPrice = null;
+      }
+    }
+    equityCurve.push(cash + units * values[i]);
+  }
+  const finalEquity = equityCurve[equityCurve.length - 1];
+  const dd = calcDrawdown(equityCurve.map(function (e, i) { return { t: i, equity: e }; }));
+  const wins = trades.filter(function (t) { return t.returnPct > 0; }).length;
+  return { ok: true, candles: values.length, fast: fast, slow: slow, feeRate: feeRate,
+    trades: trades.length, wins: wins, winRate: trades.length ? wins / trades.length * 100 : null,
+    returnPct: finalEquity - 100, finalEquity: finalEquity,
+    maxDDPct: dd.ok ? dd.maxDDPct : 0,
+    buyHoldPct: (values[values.length - 1] / values[slow] - 1) * 100,
+    openAtEnd: units > 0 };
+}
+
+/* --- 9F rendering --- */
+function renderRiskIntel() {
+  const ddEl = document.getElementById("riDrawdown");
+  if (!ddEl) return;
+  const dd = calcDrawdown(state.equityHistory);
+  ddEl.innerHTML = dd.ok
+    ? intelRow("Maximum drawdown", money(dd.maxDD) + " (" + dd.maxDDPct.toFixed(2) + "%)",
+        "Peak " + money(dd.peakEquity) + " → trough " + money(dd.troughEquity) + " · " + dd.points + " snapshots over " + dd.spanDays.toFixed(1) + " days" + (dd.sparse ? " · sparse history — real drawdown between snapshots may be deeper" : ""))
+      + intelRow("Current drawdown", money(dd.currentDD) + " (" + dd.currentDDPct.toFixed(2) + "%)",
+        "Latest equity " + money(dd.lastEquity) + " vs all-time snapshot peak " + money(dd.peakAll))
+      + intelExplain("Drawdown = the largest fall from a previous equity peak to a later low point, from your saved equity snapshots. Snapshots are taken on trades and throttled live updates, so moves between snapshots are not captured.")
+    : intelExplain(dd.reason);
+  const now = Date.now();
+  const day = calcPeriodPerformance(state.equityHistory, 86400000, now);
+  const week = calcPeriodPerformance(state.equityHistory, 7 * 86400000, now);
+  function periodRow(label, p) {
+    return p.ok
+      ? intelRow(label, signedMoney(p.change) + " (" + signedPct(p.changePct) + ")",
+          money(p.baselineEquity) + " → " + money(p.lastEquity) + (p.partial ? " · partial period: no snapshot from before the period start, using earliest snapshot" : "") + " · " + p.inPeriod + " snapshot(s) inside period")
+      : intelRow(label, "insufficient data", p.reason);
+  }
+  document.getElementById("riPeriods").innerHTML =
+    periodRow("Last 24 hours (simulated)", day) + periodRow("Last 7 days (simulated)", week) +
+    intelExplain("Change in simulated equity from the last snapshot at or before the period start to the latest snapshot. Includes open-position value changes, not just closed trades.");
+  const exposure = calcExposure(state.positions, state.cash, currentValue);
+  let expHtml = intelRow("Invested / cash", exposure.investedPct.toFixed(1) + "% / " + exposure.cashPct.toFixed(1) + "%",
+    money(exposure.invested) + " invested · " + money(exposure.cash) + " cash · equity " + money(exposure.equity) +
+    (dataMode === "live" ? " · valued at latest live quotes where fetched" : " · valued at sample prices (simulated mode)"));
+  exposure.rows.forEach(function (r) {
+    expHtml += intelRow(r.symbol, r.pctEquity.toFixed(1) + "% of equity", money(r.value) +
+      (r.pctEquity > 50 ? " · over half of equity — high single-asset concentration" : (r.pctEquity > 25 ? " · large single-asset share" : "")));
+  });
+  if (!exposure.rows.length) expHtml += intelExplain("No open positions — 100% cash. Concentration appears once you hold simulated positions.");
+  else expHtml += intelRow("Concentration index", exposure.concentration + " (HHI " + exposure.hhi.toFixed(2) + ")",
+    "HHI = sum of squared position shares of invested value. 1.00 = everything in one asset; lower = more spread out.");
+  expHtml += intelExplain("Exposure uses current position values. Concentration warns above 25% (large) and 50% (over half) in one asset — thresholds are educational, not rules.");
+  document.getElementById("riExposure").innerHTML = expHtml;
+  const streaks = calcStreaks(state.history);
+  document.getElementById("riStreaks").innerHTML = streaks.ok
+    ? intelRow("Win rate", streaks.winRate.toFixed(1) + "%", streaks.wins + " wins / " + streaks.losses + " losses / " + streaks.trades + " closed trades")
+      + intelRow("Current streak", streaks.currentStreak + " " + streaks.currentType + (streaks.currentStreak === 1 ? "" : "s"), "Most recent closed trades in a row")
+      + intelRow("Longest streaks", streaks.maxWinStreak + " wins · " + streaks.maxLossStreak + " losses", "Longest runs in your recorded history")
+      + intelExplain("Win = closed trade with net P/L above $0 after fees. Streaks occur by chance even with a real edge; they describe the past, not the next trade.")
+    : intelExplain(streaks.reason);
+  const settings = loadRiskSettings();
+  const riskPctEl = document.getElementById("riskPct");
+  const riskPerTradePct = riskPctEl && Number(riskPctEl.value) > 0 ? Number(riskPctEl.value) : 0.5;
+  const warnings = calcRiskWarnings({ equity: exposure.equity, largest: exposure.largest,
+    investedPct: exposure.investedPct, maxExposurePct: settings.maxExposurePct,
+    dailyLossPct: settings.dailyLossPct, todayRealized: todaysRealized(),
+    drawdown: dd, streaks: streaks, riskPerTradePct: riskPerTradePct });
+  document.getElementById("riWarnings").innerHTML = (warnings.length
+    ? warnings.map(function (w) { return '<div class="health-row"><span class="intel-warn">⚠ ' + escapeHtml(w) + '</span></div>'; }).join("")
+    : '<div class="health-row"><span class="intel-ok">No risk warnings right now.</span><span class="health-meta">Checked against your settings</span></div>')
+    + intelExplain("Checked against your saved settings: max exposure " + settings.maxExposurePct + "% per trade, daily loss limit " + settings.dailyLossPct + "% of the $300 start, risk-per-trade " + riskPerTradePct + "% (Risk Calculator field), plus drawdown, streak, and concentration checks. Warnings never block a paper trade.");
+  const card = calcScorecard(state.history);
+  if (!card.ok) {
+    document.getElementById("riScorecard").innerHTML = intelExplain(card.reason);
+  } else {
+    let html = intelRow("Expectancy per trade", signedMoney(card.expectancy),
+        "Win rate × avg win + loss rate × avg loss, after fees. Positive means your recorded trades averaged a gain; small samples are unreliable.")
+      + intelRow("Avg win / avg loss", money(card.avgWin) + " / " + money(Math.abs(card.avgLoss)), card.wins + " wins, " + card.losses + " losses")
+      + intelRow("Profit factor", card.profitFactor === null ? "— (no losing trades yet)" : card.profitFactor.toFixed(2),
+        "Gross wins ÷ gross losses. Above 1.00 = wins outweigh losses in total.")
+      + intelRow("Best trade", signedMoney(card.best.net), String(card.best.symbol) + " · " + String(card.best.date || ""))
+      + intelRow("Worst trade", signedMoney(card.worst.net), String(card.worst.symbol) + " · " + String(card.worst.date || ""))
+      + intelRow("Realized P/L / fees", signedMoney(card.realized) + " / " + money(card.fees), card.trades + " closed trades, fees already deducted from net")
+      + intelRow("Journal note coverage", card.noteCoverage.toFixed(0) + "%", "Share of closed trades with a saved journal note");
+    const syms = Object.keys(card.bySymbol).sort(function (a, b) { return card.bySymbol[b] - card.bySymbol[a]; });
+    syms.slice(0, 5).forEach(function (s) { html += intelRow("Realized · " + s, signedMoney(card.bySymbol[s]), ""); });
+    document.getElementById("riScorecard").innerHTML = html;
+  }
+  const coachEl = document.getElementById("intelCoaching");
+  if (coachEl) {
+    const coaching = calcCoaching(state.history);
+    coachEl.innerHTML = coaching.ok
+      ? coaching.insights.map(function (i) { return '<div class="health-row"><span>' + escapeHtml(i) + '</span></div>'; }).join("")
+        + intelExplain("Educational observations from your " + coaching.trades + " recorded simulated trades only. Not financial advice; patterns in small samples can be chance.")
+      : intelExplain(coaching.reason);
+  }
+}
+
+/* --- 9E data access + rendering (user action only) --- */
+let intelLoaded = {}; // "SYM|tf" -> {candles, source, at}
+let replayState = null;
+async function getIntelCandles(symbol, tf) {
+  if (dataMode === "live") {
+    const cached = candleCache[symbol + "|" + tf];
+    const candles = await fetchCandlesCached(symbol, tf);
+    return { candles: candles, source: "live via Worker" + (cached && Date.now() - cached.at < CANDLE_CACHE_MS ? " (60s cache)" : "") };
+  }
+  // Simulated 1h uses the full sample set (the chart's illustrative 1h
+  // aggregation would leave only ~18 candles, too few for backtest/replay).
+  if (tf === "1h") return { candles: makeCandles(symbol), source: "sample candles (simulated mode, full sample set)" };
+  return { candles: timeframeCandles(symbol, tf), source: "sample candles (simulated mode, illustrative aggregation)" };
+}
+function candleFreshnessNote(candles, tf) {
+  const last = candles && candles.length ? candles[candles.length - 1] : null;
+  if (!last || !last.time) return "candle times unavailable";
+  const tfMs = { "15m": 900000, "1h": 3600000, "4h": 14400000, "1D": 86400000 }[tf] || 3600000;
+  const ageMs = Date.now() - last.time;
+  return "last candle " + new Date(last.time).toLocaleString() + (ageMs > tfMs * 2 ? " · STALE for this timeframe (market may be closed)" : " · current for this timeframe");
+}
+async function runMarketIntel() {
+  const symbol = document.getElementById("intelSymbol").value;
+  const mtfEl = document.getElementById("intelMtf");
+  const patEl = document.getElementById("intelPatterns");
+  const confEl = document.getElementById("intelConfidence");
+  mtfEl.innerHTML = intelExplain("Loading " + symbol + " candles (15m, 1h, 4h, 1D)…");
+  patEl.innerHTML = ""; confEl.innerHTML = "";
+  const tfs = ["15m", "1h", "4h", "1D"];
+  let html = "<h3>MULTI-TIMEFRAME TREND · " + escapeHtml(symbol) + "</h3>";
+  let hourly = null;
+  for (const tf of tfs) {
+    try {
+      const got = await getIntelCandles(symbol, tf);
+      intelLoaded[symbol + "|" + tf] = { candles: got.candles, source: got.source, at: Date.now() };
+      if (tf === "1h") hourly = got;
+      const trend = trendOf(got.candles);
+      html += trend.ok
+        ? intelRow(tf + " trend", trend.direction.toUpperCase() + " (" + trend.strength + ")",
+            "EMA 9 vs 21 gap " + signedPct(trend.gapPct) + " · last 5-candle move " + signedPct(trend.slopePct) + " · " + trend.candles + " candles · " + got.source + " · " + candleFreshnessNote(got.candles, tf))
+        : intelRow(tf + " trend", "insufficient data", trend.reason + " · " + got.source);
+    } catch (err) {
+      html += intelRow(tf + " trend", "unavailable", String(err.message || err) + " — no sample data substituted in live mode.");
+    }
+  }
+  html += intelExplain("Trend = EMA 9 vs EMA 21 gap as % of price (over 0.05% = directional; 0.3%+ moderate, 1%+ strong). Timeframes disagreeing is normal — higher timeframes describe the bigger picture, lower ones the recent move. Rule-based description, not a prediction.");
+  mtfEl.innerHTML = html;
+  if (!hourly) {
+    patEl.innerHTML = intelExplain("Patterns and confidence need the 1h candles, which were unavailable. Nothing was estimated.");
+    return;
+  }
+  const patterns = detectPatterns(hourly.candles);
+  patEl.innerHTML = "<h3>PATTERNS (1H) · " + escapeHtml(symbol) + "</h3>" + (patterns.ok
+    ? patterns.patterns.map(function (p) {
+        return intelRow(p.name, p.unavailable ? "not checked" : (p.detected ? "DETECTED" : "not detected"), p.criteria);
+      }).join("") + intelExplain("Patterns are rule checks with the criteria shown, on " + hourly.source + ". Detected does not mean price will follow through.")
+    : intelExplain(patterns.reason));
+  const votes = indicatorVotes(hourly.candles);
+  if (!votes.ok) { confEl.innerHTML = intelExplain(votes.reason); return; }
+  const conf = confidenceFromVotes(votes.votes);
+  let confHtml = "<h3>INDICATOR VOTES + CONFIDENCE (1H) · " + escapeHtml(symbol) + "</h3>";
+  votes.votes.forEach(function (v) {
+    confHtml += intelRow(v.name, v.unavailable ? "unavailable" : (v.vote > 0 ? "bullish +1" : (v.vote < 0 ? "bearish -1" : "neutral 0")),
+      "weight " + v.weight + " · " + v.text);
+  });
+  if (conf.ok) {
+    confHtml += intelRow("Confidence score", conf.confidence.toFixed(0) + " / 100 · " + conf.direction,
+      conf.agreeing + " of " + conf.voting + " voting indicators agree · " + conf.availableCount + " of " + conf.totalCount + " indicators had enough data");
+    conf.contributions.forEach(function (c) {
+      confHtml += intelRow("Contribution · " + c.name, (c.points >= 0 ? "+" : "") + c.points.toFixed(1) + " pts",
+        "weight " + c.weight + " × vote " + c.vote + ", scaled to available weight");
+    });
+    confHtml += intelExplain("Confidence = weighted agreement of the available indicator votes, scaled 0–100. It is a rule count, NOT a probability of success and NOT real AI. Indicators can all agree and still be wrong.");
+  } else confHtml += intelExplain(conf.reason);
+  confEl.innerHTML = confHtml;
+}
+async function runCorrelation() {
+  const el = document.getElementById("intelCorrelation");
+  const symbols = watchlistSymbols().slice(0, 6);
+  el.innerHTML = intelExplain("Loading 1h candles for " + symbols.join(", ") + " (cache reused)…");
+  const series = {};
+  const errors = [];
+  for (const sym of symbols) {
+    try {
+      const got = await getIntelCandles(sym, "1h");
+      series[sym] = got;
+      intelLoaded[sym + "|1h"] = { candles: got.candles, source: got.source, at: Date.now() };
+    } catch (err) { errors.push(sym + ": " + (err.message || err)); }
+  }
+  const loaded = Object.keys(series);
+  if (loaded.length < 2) {
+    el.innerHTML = intelExplain("Correlation needs candles for at least 2 symbols. Loaded: " + (loaded.join(", ") || "none") + (errors.length ? ". Errors: " + errors.join("; ") : "") + ". No values invented.");
+    return;
+  }
+  let html = "";
+  for (let i = 0; i < loaded.length; i++) for (let j = i + 1; j < loaded.length; j++) {
+    const a = loaded[i], b = loaded[j];
+    const r = calcCorrelation(series[a].candles, series[b].candles, 20);
+    html += r.ok
+      ? intelRow(a + " vs " + b, "r = " + r.r.toFixed(2) + " (" + r.strength + ")",
+          r.n + " overlapping hourly returns · " + series[a].source + (r.r > 0.7 ? " · these tend to move together — holding both diversifies less" : (r.r < -0.4 ? " · these often move opposite" : "")))
+      : intelRow(a + " vs " + b, "insufficient data", r.reason);
+  }
+  if (errors.length) html += intelExplain("Unavailable: " + errors.join("; ") + ". Pairs involving them were skipped, not estimated.");
+  html += intelExplain("r near +1 = hourly returns move together; near 0 = little relationship; near -1 = opposite. Correlation describes this candle window only and changes over time.");
+  el.innerHTML = html;
+}
+async function runBacktest() {
+  const symbol = document.getElementById("intelSymbol").value;
+  const el = document.getElementById("intelBacktest");
+  el.innerHTML = intelExplain("Loading " + symbol + " 1h candles…");
+  try {
+    const got = await getIntelCandles(symbol, "1h");
+    intelLoaded[symbol + "|1h"] = { candles: got.candles, source: got.source, at: Date.now() };
+    const bt = backtestEmaCross(got.candles, 9, 21, FEE_RATE);
+    if (!bt.ok) { el.innerHTML = intelExplain(bt.reason); return; }
+    el.innerHTML =
+      intelRow("Backtest return", signedPct(bt.returnPct), "EMA 9/21 cross, long only, next-close execution, 0.5% fee each side · " + bt.candles + " 1h candles · " + got.source + " · " + candleFreshnessNote(got.candles, "1h"))
+      + intelRow("Trades", String(bt.trades), bt.trades ? bt.wins + " wins · win rate " + bt.winRate.toFixed(1) + "%" : "No completed round trips in this window — the rules never both entered and exited.")
+      + intelRow("Backtest max drawdown", bt.maxDDPct.toFixed(2) + "%", "Largest peak-to-trough fall of the simulated backtest equity (starts at 100 units).")
+      + intelRow("Buy & hold (same window)", signedPct(bt.buyHoldPct), "From candle 21 to the last close, before fees — for comparison only.")
+      + (bt.openAtEnd ? intelExplain("A simulated position was still open at the end; its unrealized value is included in the return.") : "")
+      + intelExplain("Backtests describe how these exact rules would have done on these exact candles. They do not predict future results, and short windows (100 candles max) are especially unreliable.");
+  } catch (err) {
+    el.innerHTML = intelExplain("Backtest unavailable: " + (err.message || err) + ". No candles were fabricated.");
+  }
+}
+async function startReplay() {
+  const symbol = document.getElementById("intelSymbol").value;
+  const el = document.getElementById("intelReplay");
+  el.innerHTML = intelExplain("Loading " + symbol + " 1h candles for replay…");
+  try {
+    const got = await getIntelCandles(symbol, "1h");
+    intelLoaded[symbol + "|1h"] = { candles: got.candles, source: got.source, at: Date.now() };
+    replayState = { symbol: symbol, candles: got.candles, source: got.source, index: Math.min(25, got.candles.length - 1) };
+    renderReplayStep();
+  } catch (err) {
+    replayState = null;
+    el.innerHTML = intelExplain("Replay unavailable: " + (err.message || err) + ". No candles were fabricated.");
+  }
+}
+function renderReplayStep() {
+  const el = document.getElementById("intelReplay");
+  if (!replayState) { el.innerHTML = intelExplain("Load replay first."); return; }
+  const prefix = replayState.candles.slice(0, replayState.index + 1);
+  const c = prefix[prefix.length - 1];
+  const votes = indicatorVotes(prefix);
+  const conf = votes.ok ? confidenceFromVotes(votes.votes) : { ok: false };
+  el.innerHTML =
+    intelRow("Replay · " + replayState.symbol, "candle " + (replayState.index + 1) + " of " + replayState.candles.length,
+      replayState.source + (c.time ? " · " + new Date(c.time).toLocaleString() : " · candle time unavailable"))
+    + intelRow("OHLC", "O " + Number(c.open).toFixed(4) + " · H " + Number(c.high).toFixed(4) + " · L " + Number(c.low).toFixed(4) + " · C " + Number(c.close).toFixed(4),
+      "Volume " + (Number(c.volume) || 0).toLocaleString())
+    + (conf.ok
+      ? intelRow("Rule score at this step", conf.confidence.toFixed(0) + " / 100 · " + conf.direction,
+          "From candles up to this step only — future candles are not used. Rule count, not AI, not a prediction.")
+      : intelRow("Rule score at this step", "insufficient data", "Not enough candles up to this step for indicator votes."))
+    + intelExplain(replayState.index >= replayState.candles.length - 1
+      ? "End of available candles. Reset to replay again."
+      : "Tap STEP FORWARD to reveal the next candle. Try calling the direction before stepping — that is the training value.");
+}
+function stepReplay() {
+  if (!replayState) { document.getElementById("intelReplay").innerHTML = intelExplain("Load replay first."); return; }
+  if (replayState.index < replayState.candles.length - 1) replayState.index++;
+  renderReplayStep();
+}
+function resetReplay() {
+  if (!replayState) { document.getElementById("intelReplay").innerHTML = intelExplain("Load replay first."); return; }
+  replayState.index = Math.min(25, replayState.candles.length - 1);
+  renderReplayStep();
+}
+
+/* Phase 9F/9E render hook: refresh risk intelligence with every render.
+   Read-only over account state; never writes localStorage. */
+const phase9OriginalRender = render;
+render = function () {
+  phase9OriginalRender();
+  renderRiskIntel();
+};
 
 /* Phase 8 render hooks (existing render() is wrapped again at init). */
 const phase8OriginalRender = render;
