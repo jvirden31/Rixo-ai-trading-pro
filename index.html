@@ -203,6 +203,31 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 .intel-warn { color: var(--red); }
 .intel-ok { color: var(--green); }
 .intel-explain { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 6px 0 10px; overflow-wrap: anywhere; }
+
+/* Phase 9B RIXO AI Brain chat + update notice */
+.ai-brain { border: 1px solid #573477; min-width: 0; }
+.ai-brain .ai-brain-tag { color: var(--purple); font-weight: 800; letter-spacing: .05em; font-size: 12px; }
+.ai-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; min-width: 0; }
+.ai-msg { max-width: 92%; min-width: 0; padding: 11px 13px; border-radius: 14px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; white-space: normal; }
+.ai-msg-user { align-self: flex-end; background: #2a1740; border: 1px solid var(--purple); color: #ffffff; }
+.ai-msg-assistant { align-self: flex-start; background: #0d0a13; border: 1px solid #41344d; color: var(--silver); }
+.ai-msg-who { display: block; font-size: 10px; font-weight: 800; letter-spacing: .06em; color: var(--purple); margin-bottom: 5px; }
+.ai-msg-user .ai-msg-who { color: var(--silver); }
+.ai-chat-empty { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ai-chip { min-height: 44px; padding: 11px 14px; background: #21172e; color: var(--silver); border: 1px solid #4c3264; border-radius: 999px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
+.ai-chip:disabled { opacity: .55; cursor: default; }
+.ai-brain textarea { min-height: 64px; font-size: 16px; max-width: 100%; }
+.ai-brain button.primary, .ai-brain button.secondary { min-height: 44px; }
+.ai-brain button.primary:disabled { opacity: .55; cursor: default; }
+.ai-chat-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ai-chat-actions button { width: 100%; min-width: 0; }
+.ai-loading { color: var(--purple); font-size: 13px; font-weight: 700; margin: 10px 0; }
+.ai-status { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 8px 0; overflow-wrap: anywhere; }
+.ai-status-error { color: var(--red); }
+.update-notice { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 20; background: #2a1740; border: 1px solid var(--purple); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; max-width: 616px; margin: 0 auto; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.update-notice span { color: var(--silver); font-size: 13px; min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.update-notice button { min-height: 44px; background: var(--purple); color: #ffffff; border: 0; border-radius: 9px; padding: 10px 14px; font-weight: 800; flex: 0 1 auto; max-width: 58%; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -213,6 +238,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 </header>
 <main>
 <div id="alertBanner" class="alert-banner" style="display:none"></div>
+<div id="updateNotice" class="update-notice" style="display:none" role="status"><span>A new version of RIXO is ready. Your saved paper account stays on this device.</span><button id="updateReloadBtn" type="button">Update available — tap to reload</button></div>
 <!-- ================= HOME / PORTFOLIO ================= -->
 <section class="page active" id="home">
   <div class="balance">
@@ -435,7 +461,31 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 
 <!-- ================= SCANNER ================= -->
 <section class="page" id="scanner">
-  <h2>RIXO AI Assistant</h2>
+  <h2>RIXO AI Brain — real AI</h2>
+  <div class="card ai-brain" id="aiBrain">
+    <div class="ai-brain-tag">REAL AI CHAT · AI-GENERATED · EDUCATIONAL · PAPER-TRADING ONLY</div>
+    <p class="notice">Chat with a real AI model through your Cloudflare Worker about your paper portfolio, risk, and what the indicators mean. It sees a summary of the data actually in this app right now (live, stale, sample, and missing data are labelled). It cannot trade, place orders, or change your account, and it is not financial advice. AI can be wrong — check important numbers in the app. The separate rule-based assistant below is not AI and still works if the AI is offline.</p>
+    <div id="aiBrainStatus" class="ai-status" aria-live="polite">AI status: not checked yet.</div>
+    <div class="label">TRY ASKING</div>
+    <div class="ai-chips" id="aiSuggested">
+      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">Explain my portfolio risk</button>
+      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">What does RSI mean?</button>
+      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">Why is AAPL HOLD?</button>
+      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">How is my drawdown?</button>
+      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">What should I learn next?</button>
+    </div>
+    <div id="aiChatLog" class="ai-chat-log" aria-live="polite"></div>
+    <div id="aiChatLoading" class="ai-loading" style="display:none">RIXO AI Brain is thinking…</div>
+    <label class="label" for="aiChatInput">Ask RIXO AI Brain (up to 1,000 characters)</label>
+    <textarea id="aiChatInput" maxlength="1000" placeholder="e.g. Explain my portfolio risk in simple words"></textarea>
+    <div class="ai-chat-actions">
+      <button type="button" class="primary" id="aiChatSendBtn" onclick="sendAiBrainMessage()">SEND</button>
+      <button type="button" class="secondary" id="aiChatClearBtn" onclick="clearAiChat()">Clear conversation</button>
+    </div>
+    <div id="aiChatStatus" class="ai-status" aria-live="polite"></div>
+    <p class="notice">Answers are AI-generated for education in this paper-trading simulator only. No broker is connected, no real money is involved, and nothing you type here can buy or sell anything. This conversation is saved only on this device (separate from your paper account) and you can clear it any time.</p>
+  </div>
+  <h2>RIXO Rule-Based Assistant — not AI</h2>
   <div class="card">
     <div class="label">RULE-BASED ANALYSIS ENGINE — NOT A CONNECTED AI MODEL</div>
     <p class="notice">This dashboard scores sample candles with transparent rules. It does not generate AI predictions, does not use live prices, and is not financial advice. Every score below shows exactly which indicators contributed to it.</p>
@@ -447,8 +497,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <label class="label" for="aiTimeframe">Timeframe (illustrative aggregation)</label>
     <select id="aiTimeframe"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1D</option></select>
     <button class="primary" onclick="renderAiAssistant()">ANALYSE WITH RIXO AI ASSISTANT</button>
-    <button class="secondary" onclick="callAiAssistant()">Ask Real AI (via backend, if connected)</button>
-    <div id="aiBackendResult" class="notice">Real AI: NOT CONNECTED. The rule-based assistant below is the fallback, and it is always available.</div>
+    <p class="notice">This is the rule-based fallback, not the real AI. For the real AI chat, use RIXO AI Brain at the top of this tab. These rules always work, even if the AI or your connection is down.</p>
     <div id="aiDashboard"></div>
   </div>
   <h2>RIXO AI Scanner</h2>
@@ -1313,7 +1362,7 @@ function scanMarket() {
   return {symbol,signal,reasons,rsi,macd,ma,change:(last-prior)/prior*100,score,trendStrength:trendStrength,riskLevel:riskLevel,volatility:vol,source:candleSource(symbol)};
  });
  results.sort((a,b)=>(Math.abs(b.score)-Math.abs(a.score))||(Math.abs(b.change)-Math.abs(a.change)));
- const first=results[0];
+ const first=results[0]; lastScannerScan={at:Date.now(),timeframe:tf,results:results};
  document.getElementById('signalTitle').textContent=first.symbol+' · '+first.signal+' (RULE-BASED)';
  document.getElementById('signalText').textContent=first.reasons.join(' · ')+'. '+(first.source==='live'?'Live candles via Worker.':'Sample prices only.')+' Signals are rule-based, educational, and can be wrong — not predictions.';
  const list=document.getElementById('scanResults');list.replaceChildren();
@@ -1577,6 +1626,7 @@ function renderAiAssistant() {
   const symbol = document.getElementById("aiAsset").value;
   const tf = document.getElementById("aiTimeframe").value;
   const a = aiAnalysis(symbol, tf);
+  lastRuleBasedAnalysis = { at: Date.now(), analysis: a };
   const el = document.getElementById("aiDashboard");
   const signalClass = a.signal === "BUY" ? "signal-buy" : (a.signal === "SELL" ? "signal-sell" : "signal-hold");
   const settings = loadRiskSettings();
@@ -1900,29 +1950,6 @@ function runSimulatedScan() {
   scanMarket();
   forceSimulatedScan = false;
 }
-async function callAiAssistant() {
-  const el = document.getElementById("aiBackendResult");
-  const proxy = getProxyUrl();
-  if (!proxy) {
-    el.textContent = "Real AI: NOT CONNECTED — no backend proxy URL is saved. The rule-based assistant below is the fallback, and it is always available. See AI_SETUP.md for how a backend AI connection would be configured (key server-side only).";
-    renderAiAssistant(); return;
-  }
-  el.textContent = "Asking the backend AI… (no key is sent from this page; the backend holds its own key server-side, if configured.)";
-  try {
-    const symbol = document.getElementById("aiAsset").value;
-    const tf = document.getElementById("aiTimeframe").value;
-    const analysis = aiAnalysis(symbol, tf);
-    const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/ai/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: symbol, timeframe: tf, dataSource: dataMode, indicators: { rsi: analysis.rsi, macd: analysis.macd, sma10: analysis.ma10, ema20: analysis.ema20, volatility: analysis.volatility, signal: analysis.signal } }) }, 15000);
-    if (!res.ok) throw new Error("Backend returned HTTP " + res.status);
-    const data = await res.json();
-    if (!data || !data.text) throw new Error("Backend did not return AI text.");
-    el.innerHTML = "<strong>AI response via backend (educational only, not financial advice, not a guarantee):</strong><br>" +
-      escapeHtml(data.text) + "<br><span class=\"notice\">Data identified to the AI as: " + (dataMode === "live" ? "live quotes (if fresh)" : "simulated sample data") + ". The rule-based assistant below remains available as a fallback.</span>";
-  } catch (err) {
-    el.textContent = "Real AI: NOT CONNECTED (" + err.message + "). Showing the rule-based fallback instead — it is not an AI-generated prediction.";
-    renderAiAssistant();
-  }
-}
 function updateOfflineStatus() {
   const el = document.getElementById("offlineStatus");
   if (!el) return;
@@ -2133,6 +2160,7 @@ function showPage(id, button) {
   if (button) button.classList.add("active");
   if (id === "home") drawChart();
   if (id === "portfolio") drawPortfolioChart();
+  if (id === "scanner" && typeof onScannerTabOpen === "function") onScannerTabOpen();
 }
 function activeChartCandles(symbol) {
   return dataMode === "live" ? (liveCandles[symbol] || []) : timeframeCandles(symbol, chartTimeframe);
@@ -2395,7 +2423,7 @@ async function fetchCandlesCached(symbol, tf) {
    liveQuotes freshness, candleCache contents, and diagLog errors.
    No keys/secrets are requested, stored, or displayed. Paper-only. */
 var healthState = {
-  worker: { state: "unchecked", version: null, service: null, checkedAt: null, error: null, providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null },
+  worker: { state: "unchecked", version: null, service: null, checkedAt: null, error: null, providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null, ai: null, aiModel: null },
   diagRunning: false,
   diagResults: null
 };
@@ -2404,7 +2432,7 @@ const HEALTH_PROVIDER_KEYS = { "Finnhub": "finnhub", "Twelve Data": "twelveData"
 async function fetchWorkerHealth() {
   const proxy = getProxyUrl();
   if (!proxy) {
-    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: "no proxy URL saved", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null };
+    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: "no proxy URL saved", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null, ai: null, aiModel: null };
     renderHealthDashboard();
     return null;
   }
@@ -2424,12 +2452,16 @@ async function fetchWorkerHealth() {
       providers: data.providers && typeof data.providers === "object" ? data.providers : null,
       keyConfigured: typeof data.keyConfigured === "boolean" ? data.keyConfigured : null,
       twelveDataConfigured: typeof data.twelveDataConfigured === "boolean" ? data.twelveDataConfigured : null,
-      rateLimit: data.rateLimit && typeof data.rateLimit === "object" ? data.rateLimit : null
+      rateLimit: data.rateLimit && typeof data.rateLimit === "object" ? data.rateLimit : null,
+      // Phase 9B: older Workers (9A-1) report no ai field at all. Missing
+      // stays null and is shown as "not configured yet", never as connected.
+      ai: typeof data.ai === "boolean" ? data.ai : null,
+      aiModel: data.aiModel ? String(data.aiModel) : null
     };
     renderHealthDashboard();
     return data;
   } catch (err) {
-    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: err.message || "health check failed", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null };
+    healthState.worker = { state: "failed", version: null, service: null, checkedAt: Date.now(), error: err.message || "health check failed", providers: null, keyConfigured: null, twelveDataConfigured: null, rateLimit: null, ai: null, aiModel: null };
     logDiag("Worker health check failed: " + healthState.worker.error);
     renderHealthDashboard();
     return null;
@@ -2519,6 +2551,7 @@ function healthProviderConfigured(name) {
 
 function renderHealthDashboard() {
   if (typeof healthState === "undefined" || !healthState) return;
+  if (typeof renderAiBrainStatus === "function") renderAiBrainStatus();
   const workerEl = document.getElementById("healthWorker");
   if (!workerEl) return;
   const now = Date.now();
@@ -3129,6 +3162,13 @@ function intelRow(label, value, meta) {
     '<span class="health-meta"><strong style="color:var(--silver)">' + escapeHtml(value) + '</strong>' +
     (meta ? '<br>' + escapeHtml(meta) : '') + '</span></div>';
 }
+function countNoun(count, singular, plural) { return count + " " + (Number(count) === 1 ? singular : plural); }
+function streakLabel(count, type) {
+  if (type === "loss") return countNoun(count, "loss", "losses");
+  if (type === "win") return countNoun(count, "win", "wins");
+  if (type === "flat") return countNoun(count, "flat trade", "flat trades");
+  return String(count);
+}
 function intelExplain(text) { return '<p class="intel-explain">' + escapeHtml(text) + '</p>'; }
 function signedMoney(n) { return (n >= 0 ? "+" : "-") + money(Math.abs(n)); }
 function signedPct(n) { return (n >= 0 ? "+" : "") + n.toFixed(2) + "%"; }
@@ -3540,9 +3580,9 @@ function renderRiskIntel() {
   document.getElementById("riExposure").innerHTML = expHtml;
   const streaks = calcStreaks(state.history);
   document.getElementById("riStreaks").innerHTML = streaks.ok
-    ? intelRow("Win rate", streaks.winRate.toFixed(1) + "%", streaks.wins + " wins / " + streaks.losses + " losses / " + streaks.trades + " closed trades")
-      + intelRow("Current streak", streaks.currentStreak + " " + streaks.currentType + (streaks.currentStreak === 1 ? "" : "s"), "Most recent closed trades in a row")
-      + intelRow("Longest streaks", streaks.maxWinStreak + " wins · " + streaks.maxLossStreak + " losses", "Longest runs in your recorded history")
+    ? intelRow("Win rate", streaks.winRate.toFixed(1) + "%", countNoun(streaks.wins, "win", "wins") + " / " + countNoun(streaks.losses, "loss", "losses") + " / " + countNoun(streaks.trades, "closed trade", "closed trades"))
+      + intelRow("Current streak", streakLabel(streaks.currentStreak, streaks.currentType), "Most recent closed trades in a row")
+      + intelRow("Longest streaks", streakLabel(streaks.maxWinStreak, "win") + " · " + streakLabel(streaks.maxLossStreak, "loss"), "Longest runs in your recorded history")
       + intelExplain("Win = closed trade with net P/L above $0 after fees. Streaks occur by chance even with a real edge; they describe the past, not the next trade.")
     : intelExplain(streaks.reason);
   const settings = loadRiskSettings();
@@ -3562,7 +3602,7 @@ function renderRiskIntel() {
   } else {
     let html = intelRow("Expectancy per trade", signedMoney(card.expectancy),
         "Win rate × avg win + loss rate × avg loss, after fees. Positive means your recorded trades averaged a gain; small samples are unreliable.")
-      + intelRow("Avg win / avg loss", money(card.avgWin) + " / " + money(Math.abs(card.avgLoss)), card.wins + " wins, " + card.losses + " losses")
+      + intelRow("Avg win / avg loss", money(card.avgWin) + " / " + money(Math.abs(card.avgLoss)), countNoun(card.wins, "win", "wins") + ", " + countNoun(card.losses, "loss", "losses"))
       + intelRow("Profit factor", card.profitFactor === null ? "— (no losing trades yet)" : card.profitFactor.toFixed(2),
         "Gross wins ÷ gross losses. Above 1.00 = wins outweigh losses in total.")
       + intelRow("Best trade", signedMoney(card.best.net), String(card.best.symbol) + " · " + String(card.best.date || ""))
@@ -3774,6 +3814,445 @@ render = function () {
   renderBackupStatus();
 };
 
+/* ================= PHASE 9B: RIXO AI BRAIN (REAL AI CHAT) — START =================
+   Real AI chat through the user's Cloudflare Worker (POST /api/ai/analyze).
+   No API key or secret exists in this frontend, and none is sent: only the
+   user's message, recent chat history, and a summary of data actually in
+   the app right now (live / stale / sample / missing labelled, unavailable
+   values omitted rather than invented). Answers are AI-generated and
+   educational, for this paper-trading simulator only.
+
+   Hard boundary, enforced by construction: this section only reads app
+   state, renders chat text, and calls the Worker AI route. There is no
+   code path from the chat to buying, selling, closing a position, or
+   placing/cancelling an order, and chat history lives under its own
+   localStorage key so the saved paper account is never touched here.
+   The rule-based assistant and Phase 9E/9F calculations stay separate
+   and keep working when the AI is unconfigured or offline. */
+const AI_CHAT_KEY = "rixo_ai_chat_v1";
+const AI_CHAT_MAX_STORED = 40;
+const AI_CHAT_HISTORY_SENT = 8;
+const AI_CHAT_MAX_MESSAGE = 1000;
+const AI_CHAT_TIMEOUT_MS = 30000;
+var lastRuleBasedAnalysis = null; // {at, analysis} from the rule-based assistant
+var lastScannerScan = null;       // {at, timeframe, results} from ANALYZE MARKET
+let aiChatLoading = false;
+let aiChatMessages = loadAiChat();
+
+function loadAiChat() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AI_CHAT_KEY));
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(function (m) {
+      return m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim();
+    }).map(function (m) {
+      return { role: m.role, content: String(m.content), at: Number(m.at) || null,
+        model: m.model ? String(m.model) : null };
+    }).slice(-AI_CHAT_MAX_STORED);
+  } catch (e) { return []; }
+}
+function saveAiChat() {
+  aiChatMessages = aiChatMessages.slice(-AI_CHAT_MAX_STORED);
+  try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(aiChatMessages)); } catch (e) {}
+}
+function aiTextHtml(text) {
+  // Untrusted text (typed by the user, or generated by a model) is escaped
+  // first; only then are line breaks turned into <br>. No markup survives.
+  return escapeHtml(text).replace(/\r\n|\r|\n/g, "<br>");
+}
+function setAiChatStatus(text, isError) {
+  const el = document.getElementById("aiChatStatus");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "ai-status" + (isError ? " ai-status-error" : "");
+}
+function renderAiChat(scrollToEnd) {
+  const log = document.getElementById("aiChatLog");
+  if (!log) return;
+  if (!aiChatMessages.length) {
+    log.innerHTML = '<div class="ai-chat-empty">No conversation yet. Tap a suggested question above, or type your own below.</div>';
+  } else {
+    log.innerHTML = aiChatMessages.map(function (m) {
+      const who = m.role === "user" ? "YOU"
+        : "RIXO AI BRAIN · AI-GENERATED" + (m.model ? " · " + m.model : "");
+      return '<div class="ai-msg ai-msg-' + m.role + '"><span class="ai-msg-who">' +
+        escapeHtml(who) + "</span>" + aiTextHtml(m.content) + "</div>";
+    }).join("");
+  }
+  const loadingEl = document.getElementById("aiChatLoading");
+  if (loadingEl) loadingEl.style.display = aiChatLoading ? "block" : "none";
+  const sendBtn = document.getElementById("aiChatSendBtn");
+  if (sendBtn) { sendBtn.disabled = aiChatLoading; sendBtn.textContent = aiChatLoading ? "THINKING…" : "SEND"; }
+  const clearBtn = document.getElementById("aiChatClearBtn");
+  if (clearBtn) clearBtn.disabled = aiChatLoading;
+  document.querySelectorAll("#aiSuggested .ai-chip").forEach(function (chip) { chip.disabled = aiChatLoading; });
+  if (scrollToEnd && log.lastElementChild && typeof log.lastElementChild.scrollIntoView === "function") {
+    log.lastElementChild.scrollIntoView({ block: "nearest" });
+  }
+}
+function renderAiBrainStatus() {
+  const el = document.getElementById("aiBrainStatus");
+  if (!el || typeof healthState === "undefined" || !healthState) return;
+  const worker = healthState.worker;
+  if (worker.state === "checking") {
+    el.textContent = "AI status: checking your Worker…";
+  } else if (worker.state === "connected" && worker.ai === true) {
+    el.textContent = "AI status: connected through your Cloudflare Worker" +
+      (worker.aiModel ? " · model " + worker.aiModel : "") +
+      ". Answers are AI-generated, educational, and paper-trading only.";
+  } else if (worker.state === "connected") {
+    // Includes older Workers whose /health has no ai field at all.
+    el.textContent = "AI status: not configured yet on your Worker (its health check does not report AI as available). The rule-based assistant below still works, and nothing is broken in your paper account.";
+  } else if (worker.state === "failed") {
+    el.textContent = "AI status: could not reach your Worker" + (worker.error ? " (" + worker.error + ")" : "") +
+      ". Check your connection; the rule-based assistant below still works offline.";
+  } else {
+    el.textContent = "AI status: not checked yet. Open this tab or send a message and RIXO will check your Worker.";
+  }
+}
+function onScannerTabOpen() {
+  renderAiChat();
+  renderAiBrainStatus();
+  // One health check when the tab opens and the last one is missing or old.
+  // No polling: the existing market-data refresh is the only timer in the app.
+  const worker = (typeof healthState !== "undefined" && healthState) ? healthState.worker : null;
+  if (!worker || worker.state === "checking") return null;
+  if (!worker.checkedAt || Date.now() - worker.checkedAt > 5 * 60 * 1000) {
+    return fetchWorkerHealth();
+  }
+  return null;
+}
+
+/* --- Context: actual app state only, labelled, nothing invented --- */
+function aiNum(value, digits) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const factor = Math.pow(10, digits === undefined ? 4 : digits);
+  return Math.round(n * factor) / factor;
+}
+function aiQuoteContext(symbol, now) {
+  if (dataMode === "live") {
+    const quote = liveQuotes[symbol];
+    if (!quote) {
+      return { symbol: symbol, status: "missing",
+        note: "No live quote fetched for this symbol; no sample price substituted." +
+          (liveQuoteErrors[symbol] ? " Last fetch error: " + String(liveQuoteErrors[symbol]).slice(0, 160) : "") };
+    }
+    const ageSeconds = Math.max(0, Math.round((now - quote.timestamp) / 1000));
+    return { symbol: symbol, status: quoteIsFresh(quote) ? "fresh" : "stale",
+      price: aiNum(quote.price, 6), change: aiNum(quote.change, 4),
+      source: quote.source || "Cloudflare Worker",
+      timestamp: new Date(quote.timestamp).toISOString(), ageSeconds: ageSeconds };
+  }
+  const list = makeCandles(symbol);
+  const last = list[list.length - 1], prior = list[Math.max(0, list.length - 2)];
+  return { symbol: symbol, status: "sample", price: aiNum(last.close, 6),
+    changePctLastSampleCandle: prior && prior.close ? aiNum((last.close - prior.close) / prior.close * 100, 3) : null,
+    source: "simulated sample candles in this app (not a real market price)" };
+}
+function aiAnalysisContext(a, at) {
+  if (!a) return null;
+  return { symbol: a.symbol, timeframe: a.tf, dataSource: a.source,
+    analysedAt: at ? new Date(at).toISOString() : null,
+    signal: a.signal, ruleScore: a.total, ruleScoreRange: "-5 to +5",
+    confidenceRuleCountPct: a.confidence,
+    confidenceNote: "Rule count (|score| / 5), not a probability and not AI.",
+    trendStrength: a.trendStrength, riskLevel: a.riskLevel,
+    lastPrice: aiNum(a.last, 6), changePctLastCandle: aiNum(a.change, 3),
+    indicators: { rsi: a.rsi === null || a.rsi === undefined ? null : aiNum(a.rsi, 2),
+      macd: a.macd === null || a.macd === undefined ? null : aiNum(a.macd, 6),
+      sma10: aiNum(a.ma10, 6), ema20: aiNum(a.ema20, 6),
+      volatilityPct: aiNum(a.volatility, 3),
+      recentLow: aiNum(a.recentLow, 6), recentHigh: aiNum(a.recentHigh, 6) },
+    votes: (a.components || []).map(function (c) { return { name: c.name, vote: c.score }; }) };
+}
+function buildAiContext() {
+  const now = Date.now();
+  const watchlist = watchlistSymbols();
+  const symbols = [];
+  watchlist.concat(state.positions.map(function (p) { return p.symbol; }))
+    .concat((state.orders || []).map(function (o) { return o.symbol; }))
+    .forEach(function (sym) {
+      if (SUPPORTED_SYMBOLS[sym] && symbols.indexOf(sym) < 0) symbols.push(sym);
+    });
+  // In live mode a held symbol with no live quote means equity cannot be
+  // valued honestly (the app's own valuation would fall back to a sample
+  // mark), so equity/exposure are omitted with the reason, never guessed.
+  const missingHeld = dataMode === "live"
+    ? state.positions.map(function (p) { return p.symbol; })
+        .filter(function (sym, i, arr) { return !liveQuotes[sym] && arr.indexOf(sym) === i; })
+    : [];
+  const valuationOk = missingHeld.length === 0;
+  const hasOptions = state.positions.some(function (p) { return p.kind === "option"; });
+  const positions = state.positions.map(function (pos) {
+    const out = { kind: pos.kind === "option" ? "option" : "stock", symbol: pos.symbol,
+      cost: aiNum(pos.cost, 2), entryFee: aiNum(pos.entryFee, 2) };
+    if (pos.kind === "option") {
+      out.optionType = pos.optionType; out.strike = aiNum(pos.strike, 4);
+      out.contracts = aiNum(pos.contracts, 6); out.premiumEntry = aiNum(pos.premiumEntry, 4);
+      out.expiryDays = pos.expiryDays;
+      out.premiumNote = "Option premiums in this app are sample calculations, not live option quotes.";
+    } else {
+      out.qty = aiNum(pos.qty, 8); out.entry = aiNum(pos.entry, 6);
+    }
+    if (dataMode !== "live" || liveQuotes[pos.symbol]) {
+      out.currentValue = aiNum(currentValue(pos), 2);
+      out.currentValueBasis = dataMode === "live"
+        ? "latest live quote for " + pos.symbol + " (see its freshness in quotes)" +
+          (pos.kind === "option" ? "; premium itself is a sample calculation" : "")
+        : "simulated sample price";
+    } else {
+      out.currentValueUnavailable = "No live quote fetched for " + pos.symbol + " yet.";
+    }
+    return out;
+  });
+  const portfolioContext = { startingCash: STARTING_CASH, cash: aiNum(state.cash, 3),
+    positions: positions, openPositionsCount: state.positions.length,
+    openOrdersCount: (state.orders || []).length,
+    openOrders: (state.orders || []).slice(0, 10).map(function (o) {
+      return { type: o.type, symbol: o.symbol, trigger: aiNum(o.trigger, 6),
+        amount: o.amount ? aiNum(o.amount, 2) : null, placed: o.date || null };
+    }),
+    closedTradesCount: state.history.length };
+  if (valuationOk) {
+    const exposure = calcExposure(state.positions, state.cash, currentValue);
+    portfolioContext.equity = aiNum(exposure.equity, 2);
+    portfolioContext.invested = aiNum(exposure.invested, 2);
+    portfolioContext.valuation = dataMode === "live"
+      ? "cash + positions at latest live quotes (check each quote's freshness)" +
+        (hasOptions ? "; option premiums are sample calculations" : "")
+      : "cash + positions at simulated sample prices";
+    portfolioContext.exposure = { investedPct: aiNum(exposure.investedPct, 2),
+      cashPct: aiNum(exposure.cashPct, 2), concentration: exposure.concentration,
+      hhi: aiNum(exposure.hhi, 3),
+      largest: exposure.largest ? { symbol: exposure.largest.symbol,
+        value: aiNum(exposure.largest.value, 2), pctEquity: aiNum(exposure.largest.pctEquity, 2) } : null,
+      bySymbol: exposure.rows.map(function (r) {
+        return { symbol: r.symbol, value: aiNum(r.value, 2), pctEquity: aiNum(r.pctEquity, 2) };
+      }) };
+  } else {
+    portfolioContext.equityUnavailable = "Live mode, but no live quote has been fetched yet for held symbol(s): " +
+      missingHeld.join(", ") + ". Equity and exposure are omitted rather than valued with sample prices.";
+  }
+  const dd = calcDrawdown(state.equityHistory);
+  portfolioContext.drawdown = dd.ok
+    ? { maxDrawdown: aiNum(dd.maxDD, 2), maxDrawdownPct: aiNum(dd.maxDDPct, 2),
+        currentDrawdown: aiNum(dd.currentDD, 2), currentDrawdownPct: aiNum(dd.currentDDPct, 2),
+        peakEquity: aiNum(dd.peakAll, 2), latestSnapshotEquity: aiNum(dd.lastEquity, 2),
+        snapshots: dd.points, spanDays: aiNum(dd.spanDays, 2), sparseHistory: !!dd.sparse,
+        note: "From saved equity snapshots only; moves between snapshots are not captured." }
+    : { available: false, reason: dd.reason };
+  function period(p) {
+    return p.ok ? { change: aiNum(p.change, 2), changePct: aiNum(p.changePct, 2),
+        fromEquity: aiNum(p.baselineEquity, 2), toEquity: aiNum(p.lastEquity, 2),
+        partialPeriod: !!p.partial, snapshotsInPeriod: p.inPeriod }
+      : { available: false, reason: p.reason };
+  }
+  portfolioContext.last24Hours = period(calcPeriodPerformance(state.equityHistory, 86400000, now));
+  portfolioContext.last7Days = period(calcPeriodPerformance(state.equityHistory, 7 * 86400000, now));
+  const streaks = calcStreaks(state.history);
+  if (streaks.ok) {
+    portfolioContext.streaks = { closedTrades: streaks.trades, wins: streaks.wins,
+      losses: streaks.losses, winRatePct: aiNum(streaks.winRate, 1),
+      currentStreak: streaks.currentStreak, currentStreakType: streaks.currentType,
+      longestWinStreak: streaks.maxWinStreak, longestLossStreak: streaks.maxLossStreak };
+  }
+  const card = calcScorecard(state.history);
+  if (card.ok) {
+    portfolioContext.scorecard = { realizedPL: aiNum(card.realized, 2), feesPaid: aiNum(card.fees, 2),
+      winRatePct: aiNum(card.winRate, 1), avgWin: aiNum(card.avgWin, 2), avgLoss: aiNum(card.avgLoss, 2),
+      profitFactor: card.profitFactor === null ? null : aiNum(card.profitFactor, 3),
+      expectancyPerTrade: aiNum(card.expectancy, 2),
+      bestTrade: { symbol: String(card.best.symbol), net: aiNum(card.best.net, 2) },
+      worstTrade: { symbol: String(card.worst.symbol), net: aiNum(card.worst.net, 2) },
+      journalNoteCoveragePct: aiNum(card.noteCoverage, 0) };
+  }
+  const settings = loadRiskSettings();
+  const riskPctEl = document.getElementById("riskPct");
+  const scannerContext = {};
+  try {
+    const selEl = document.getElementById("aiAsset"), tfEl = document.getElementById("aiTimeframe");
+    scannerContext.selectedRuleBasedAnalysis = aiAnalysisContext(
+      aiAnalysis(selEl ? selEl.value : "AAPL", tfEl ? tfEl.value : "1h"), now);
+    scannerContext.selectedNote = "Rule-based scoring of candles actually available to the app for the symbol selected in the rule-based assistant, calculated when this message was sent. Not AI, not a prediction.";
+  } catch (e) { /* omitted rather than guessed */ }
+  if (lastRuleBasedAnalysis) {
+    scannerContext.lastAssistantAnalysis = aiAnalysisContext(lastRuleBasedAnalysis.analysis, lastRuleBasedAnalysis.at);
+  }
+  if (lastScannerScan) {
+    scannerContext.lastScan = { at: new Date(lastScannerScan.at).toISOString(),
+      timeframe: lastScannerScan.timeframe,
+      results: lastScannerScan.results.slice(0, 11).map(function (r) {
+        return { symbol: r.symbol, signal: r.signal, ruleScore: r.score, dataSource: r.source,
+          rsi: r.rsi === null || r.rsi === undefined ? null : aiNum(r.rsi, 2),
+          changePct: aiNum(r.change, 3), trendStrength: r.trendStrength, riskLevel: r.riskLevel };
+      }) };
+  }
+  const context = {
+    app: "RIXO AI Trading PRO — paper-trading simulator. No broker, no real money. The AI cannot trade or change the account.",
+    dataMode: dataMode,
+    generatedAt: new Date(now).toISOString(),
+    dataNotes: [
+      dataMode === "live"
+        ? "Live mode: fresh = quote 60 seconds old or less; stale quotes (for example outside market hours) and missing quotes are labelled and never replaced with sample prices. Quote change is the value reported by the Worker."
+        : "Simulated mode: every price is sample data generated in the app, not a real market price.",
+      "Scanner signals and confidence are transparent rule counts, not AI and not probabilities.",
+      "Anything not present in this context is unavailable in the app right now; do not invent it."
+    ],
+    quotes: symbols.map(function (sym) { return aiQuoteContext(sym, now); }),
+    portfolio: portfolioContext,
+    riskSettings: { maxExposurePctPerTrade: settings.maxExposurePct,
+      dailyLossLimitPctOfStartingCash: settings.dailyLossPct,
+      riskPerTradePctField: riskPctEl && Number(riskPctEl.value) > 0 ? Number(riskPctEl.value) : null },
+    watchlist: watchlist,
+    scanner: scannerContext
+  };
+  // Stay well under the Worker's context limit even with a full watchlist,
+  // many positions, and a full scan: drop the bulkiest optional parts first.
+  if (JSON.stringify(context).length > 11500 && context.scanner.lastScan) delete context.scanner.lastScan;
+  if (JSON.stringify(context).length > 11500) delete context.scanner.lastAssistantAnalysis;
+  if (JSON.stringify(context).length > 11500) {
+    context.quotes = context.quotes.filter(function (q) {
+      return state.positions.some(function (p) { return p.symbol === q.symbol; });
+    });
+  }
+  return context;
+}
+
+/* --- Send flow --- */
+function aiBrainErrorText(status, serverError) {
+  const detail = serverError ? " (" + String(serverError).slice(0, 200) + ")" : "";
+  if (status === 503) return "The real AI is not configured yet on your Worker, so no AI answer was generated. Your paper account is untouched and the rule-based assistant below still works." + detail;
+  if (status === 429) return "AI limit reached for now (too many requests, or the daily AI allowance is used up). Wait a bit and try again. The rule-based assistant below still works." + detail;
+  if (status === 504) return "The AI took too long to answer and the request timed out. Try again, maybe with a shorter question." + detail;
+  if (status === 413) return "That message was too large for the AI service. Shorten your question, or clear the conversation, and try again." + detail;
+  if (status === 400) return "The AI service rejected that request as invalid. Try rewording your question." + detail;
+  if (status === 502) return "The AI provider had an error and did not return an answer. This is on the provider's side; try again in a minute." + detail;
+  return "The AI service returned an unexpected error (HTTP " + status + "). No answer was generated; the rule-based assistant below still works." + detail;
+}
+async function sendAiBrainMessage(textOverride) {
+  if (aiChatLoading) return false;
+  const input = document.getElementById("aiChatInput");
+  const fromInput = textOverride === undefined || textOverride === null;
+  const message = String(fromInput ? (input ? input.value : "") : textOverride).trim();
+  if (!message) { setAiChatStatus("Type a question first, or tap one of the suggested questions.", true); return false; }
+  if (message.length > AI_CHAT_MAX_MESSAGE) {
+    setAiChatStatus("That question is " + message.length + " characters; the limit is 1,000. Shorten it and try again.", true);
+    return false;
+  }
+  if (navigator.onLine === false) {
+    setAiChatStatus("You appear to be offline, so the AI cannot be reached. Your paper account and the rule-based assistant below still work.", true);
+    return false;
+  }
+  const proxy = getProxyUrl();
+  if (!proxy) { setAiChatStatus("No Worker URL is saved, so the AI cannot be reached.", true); return false; }
+  // History is the conversation before this message: last 8, text capped so
+  // long answers cannot blow up the request.
+  const history = aiChatMessages.slice(-AI_CHAT_HISTORY_SENT).map(function (m) {
+    return { role: m.role, content: String(m.content).slice(0, 1500) };
+  });
+  aiChatMessages.push({ role: "user", content: message, at: Date.now(), model: null });
+  saveAiChat();
+  if (fromInput && input) input.value = "";
+  aiChatLoading = true;
+  setAiChatStatus("");
+  renderAiChat(true);
+  try {
+    const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/ai/analyze", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message, history: history, context: buildAiContext() })
+    }, AI_CHAT_TIMEOUT_MS);
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      setAiChatStatus(aiBrainErrorText(res.status, data && data.error), true);
+      return false;
+    }
+    if (!data || data.ok !== true || typeof data.answer !== "string" || !data.answer.trim()) {
+      setAiChatStatus("The AI service replied without a usable answer, so nothing was added. Try again.", true);
+      return false;
+    }
+    aiChatMessages.push({ role: "assistant", content: data.answer, at: Date.now(),
+      model: data.model ? String(data.model) : null });
+    saveAiChat();
+    setAiChatStatus("AI-generated answer via " + (data.provider ? String(data.provider) : "your Worker") +
+      " · educational, paper-trading only · AI can be wrong, check numbers in the app.");
+    return true;
+  } catch (err) {
+    if (err && (err.name === "AbortError" || /abort/i.test(String(err.message || "")))) {
+      setAiChatStatus("The AI did not answer within 30 seconds, so the request was stopped. Check your connection and try again.", true);
+    } else {
+      setAiChatStatus("Could not reach the AI service" + (err && err.message ? " (" + String(err.message).slice(0, 160) + ")" : "") +
+        ". You may be offline. Your paper account is untouched and the rule-based assistant below still works.", true);
+    }
+    return false;
+  } finally {
+    aiChatLoading = false;
+    renderAiChat(true);
+  }
+}
+function sendAiBrainSuggested(button) {
+  if (!button || aiChatLoading) return false;
+  return sendAiBrainMessage(button.textContent.trim());
+}
+function clearAiChat() {
+  if (aiChatLoading) return false;
+  if (aiChatMessages.length && !confirm("Clear this AI conversation from this device?\n\nYour paper account, positions, and history are not touched.")) return false;
+  aiChatMessages = [];
+  try { localStorage.removeItem(AI_CHAT_KEY); } catch (e) {}
+  setAiChatStatus("Conversation cleared. Your paper account was not touched.");
+  renderAiChat();
+  return true;
+}
+/* ================= PHASE 9B: RIXO AI BRAIN — END ================= */
+
+/* ================= UPDATE-ON-LOAD NOTICE =================
+   A Home Screen PWA can sit on an old cached version for a long time. On
+   load we ask for an update check (see registration below) and, if a new
+   service worker installs or takes control while an old one was already
+   in charge, we show a small notice. The page reloads ONLY when the user
+   taps it — never by itself, never mid-task. Saved localStorage (paper
+   account included) is not affected by a service-worker update. */
+let updateNoticeShown = false;
+let updateReloadStarted = false;
+let updateReloadFn = function () { window.location.reload(); };
+function showUpdateNotice() {
+  const el = document.getElementById("updateNotice");
+  if (!el || updateNoticeShown) return;
+  updateNoticeShown = true;
+  el.style.display = "flex";
+  const btn = document.getElementById("updateReloadBtn");
+  if (btn) btn.onclick = function () {
+    if (updateReloadStarted) return;
+    updateReloadStarted = true;
+    updateReloadFn();
+  };
+}
+function watchForServiceWorkerUpdate(registration, container) {
+  if (!registration || !container) return;
+  const hadController = !!container.controller;
+  if (registration.waiting && hadController) showUpdateNotice();
+  if (typeof registration.addEventListener === "function") {
+    registration.addEventListener("updatefound", function () {
+      const installing = registration.installing;
+      if (!installing || typeof installing.addEventListener !== "function") return;
+      installing.addEventListener("statechange", function () {
+        // Installed while an older worker still controls this page = a real
+        // update is ready. A first-ever install has no controller: no notice.
+        if (installing.state === "installed" && container.controller) showUpdateNotice();
+      });
+    });
+  }
+  if (typeof container.addEventListener === "function") {
+    container.addEventListener("controllerchange", function () {
+      // The new worker claimed this page (skipWaiting + clients.claim), but
+      // the code already running is still the old version. Offer a reload;
+      // do not force one.
+      if (hadController) showUpdateNotice();
+    });
+  }
+}
+
 /* ================= INIT + PWA REGISTRATION ================= */
 try {
   const savedNote = localStorage.getItem(NOTE_KEY);
@@ -3799,10 +4278,22 @@ window.addEventListener("online", updateOfflineStatus);
 window.addEventListener("offline", updateOfflineStatus);
 drawChart();
 drawPortfolioChart();
+renderAiChat();
+renderAiBrainStatus();
 autoConnectLiveData();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("service-worker.js").catch(function () {});
+    navigator.serviceWorker.register("service-worker.js").then(function (registration) {
+      watchForServiceWorkerUpdate(registration, navigator.serviceWorker);
+      // Ask the browser to check for a newer service worker right now, so a
+      // Home Screen app stuck on an old cached version finds the update on
+      // load instead of waiting for the browser's own schedule. This never
+      // reloads the page by itself; see watchForServiceWorkerUpdate.
+      if (registration && typeof registration.update === "function") {
+        const updateCheck = registration.update();
+        if (updateCheck && typeof updateCheck.catch === "function") updateCheck.catch(function () {});
+      }
+    }).catch(function () {});
   });
 }
 </script>
