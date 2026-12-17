@@ -38,10 +38,10 @@ body {
   background: var(--bg);
   color: white;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  padding-bottom: 96px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 header {
-  padding: 20px 18px;
+  padding: calc(20px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) 20px calc(18px + env(safe-area-inset-left));
   border-bottom: 1px solid #292035;
   display: flex;
   justify-content: space-between;
@@ -174,14 +174,15 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 .alert-banner { background: #2a1740; border: 1px solid var(--purple); border-radius: 12px; padding: 13px 15px; margin-bottom: 14px; font-size: 14px; }
 .watch-chip { display: inline-flex; align-items: center; gap: 8px; }
 .watch-chip button { background: transparent; border: 0; color: var(--red); font-size: 16px; min-height: 44px; min-width: 32px; cursor: pointer; }
-.fresh { color: var(--green); } .stale { color: var(--red); }
+.fresh { color: var(--green); } .stale { color: var(--red); } .market-closed { color: var(--muted); }
+button:disabled { opacity: .45; cursor: not-allowed; }
 .journal-note-input { min-height: 44px; }
 /* Phase 9 system health dashboard */
 .health-dash { border: 1px solid #573477; border-radius: 14px; padding: 14px; margin: 14px 0; background: #171022; min-width: 0; }
 .health-title { color: var(--silver); font-weight: 800; letter-spacing: .06em; font-size: 13px; }
 .health-subtitle { color: var(--purple); font-weight: 700; font-size: 12px; margin: 14px 0 4px; letter-spacing: .04em; }
 .health-list { font-size: 13px; }
-.health-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid #30283a; font-size: 13px; min-width: 0; }
+.health-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 5px 0; border-bottom: 1px solid #30283a; font-size: 13px; min-width: 0; line-height: 1.35; }
 .health-row:last-child { border-bottom: 0; }
 .health-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .health-meta { color: var(--muted); font-size: 11px; line-height: 1.5; text-align: right; overflow-wrap: anywhere; flex: none; max-width: 55%; }
@@ -250,7 +251,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <div class="grid">
     <div class="card"><div class="label">AVAILABLE CASH</div><strong id="cash">$300.00</strong></div>
     <div class="card"><div class="label">OPEN POSITIONS</div><strong id="positions">0</strong></div>
-    <div class="card"><div class="label">WIN RATE</div><strong id="winRate">0%</strong></div>
+    <div class="card"><div class="label">CLOSED-TRADE WIN RATE</div><strong id="winRate">0%</strong></div>
     <div class="card"><div class="label">CLOSED TRADES</div><strong id="closedTrades">0</strong></div>
   </div>
 
@@ -281,7 +282,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 
   <h2>Quick Trade</h2>
   <label class="label" for="tradeAsset">Asset</label>
-  <select id="tradeAsset">
+  <select id="tradeAsset" onchange="updateTradeAvailability()">
     <option value="AAPL">AAPL · Apple</option>
     <option value="NVDA">NVDA · NVIDIA</option>
     <option value="TSLA">TSLA · Tesla</option>
@@ -294,35 +295,39 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <input id="amount" type="number" min="1" step="1" value="25">
   <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
   <div class="trade-buttons">
-    <button class="primary buy" onclick="trade('BUY')">BUY / OPEN</button>
-    <button class="primary sell" onclick="trade('SELL')">SELL / CLOSE</button>
+    <button class="primary buy" id="quickBuyBtn" onclick="trade('BUY')">BUY / OPEN</button>
+    <button class="primary sell" id="quickSellBtn" onclick="trade('SELL')">SELL / CLOSE</button>
   </div>
+  <div id="tradeAvailability" class="notice" aria-live="polite"></div>
   <p class="notice">Simulation only. This simplified simulator supports long positions only. Selling closes an existing position in the selected asset. A 0.5% fee applies on entry and exit.</p>
-  <button class="secondary" onclick="showPage('scanner', document.querySelectorAll('.tab')[3])">Open RIXO AI Assistant (rule-based, sample data)</button>
+  <button class="secondary" onclick="showPage('scanner', document.querySelectorAll('.tab')[3])">Open Rule-Based Assistant (not AI)</button>
 
   <h2>Advanced Orders — Paper Trading</h2>
-  <p class="notice">Market orders execute immediately (Quick Trade above). Limit, stop-loss, and take-profit orders below stay open and only fill when the sample market advances to your trigger price. No real order is ever sent.</p>
+  <p class="notice">Market orders execute immediately (Quick Trade above). Limit, stop-loss, and take-profit orders below stay open and are checked on each live refresh (fresh live quote only) or sample-market advance in Simulated mode. No real order is ever sent.</p>
   <div class="card">
     <div class="label">AVAILABLE BUYING POWER (simulated)</div><strong id="buyingPower">$300.00</strong>
-    <p class="notice">Buying power = available cash minus cash reserved for open limit-buy orders.</p>
+    <p class="notice" id="buyingPowerBreakdown">Buying power = available cash minus cash reserved for open limit-buy orders (amounts + fees).</p>
     <label class="label" for="orderType">Order type</label>
     <select id="orderType" onchange="updateOrderForm()">
-      <option value="LIMIT_BUY">Limit Buy — buy when sample price falls to trigger</option>
-      <option value="LIMIT_SELL">Limit Sell — close stock positions when sample price rises to trigger</option>
-      <option value="STOP_LOSS">Stop-Loss — close stock positions when sample price falls to trigger</option>
-      <option value="TAKE_PROFIT">Take-Profit — close stock positions when sample price rises to trigger</option>
+      <option value="LIMIT_BUY">Limit Buy</option>
+      <option value="LIMIT_SELL">Limit Sell</option>
+      <option value="STOP_LOSS">Stop-Loss</option>
+      <option value="TAKE_PROFIT">Take-Profit</option>
     </select>
     <label class="label" for="orderAsset">Asset</label>
-    <select id="orderAsset">
+    <select id="orderAsset" onchange="updateTradeAvailability()">
       <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&P 500 ETF Trust</option>
       <option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="EURUSD">EUR/USD · Forex</option>
     </select>
     <div id="orderAmountWrap"><label class="label" for="orderAmount">Dollar amount (limit buy only)</label>
     <input id="orderAmount" type="number" min="1" step="1" value="25"></div>
-    <label class="label" for="orderTrigger">Trigger price (sample price)</label>
+    <label class="label" for="orderTrigger" id="orderTriggerLabel">Trigger price</label>
     <input id="orderTrigger" type="number" min="0.0001" step="any" value="100">
+    <label class="label" for="orderExpiry">Order expiration (new orders only)</label>
+    <select id="orderExpiry"><option value="GTC">Good till cancelled (GTC)</option><option value="7">Expires in 7 days</option><option value="30">Expires in 30 days</option></select>
     <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
-    <button class="primary" onclick="placeOrder()">PLACE SIMULATED ORDER</button>
+    <button class="primary" id="placeOrderBtn" onclick="placeOrder()">PLACE SIMULATED ORDER</button>
+    <div id="orderAvailability" class="notice" aria-live="polite"></div>
     <div id="orderFormNote" class="notice"></div>
   </div>
   <h2>Open Orders</h2>
@@ -349,7 +354,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     </div>
     <div class="trade-buttons">
       <button class="secondary" onclick="setDataModeSimulated()">Use Simulated Data</button>
-      <button class="secondary" onclick="enableLiveMode()">Switch to Live Mode</button>
+      <button class="secondary" id="switchLiveBtn" onclick="enableLiveMode()">Switch to Live Mode</button>
       <button class="secondary" onclick="refreshLiveData()">Refresh Live Data</button>
     </div>
     <button class="secondary" onclick="showLiveDataSetup()">Live Data Setup Instructions</button>
@@ -422,7 +427,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <button class="range-btn active" onclick="setPortfolioRange('ALL',this)">ALL</button>
   </div>
   <div class="chart-box"><canvas id="portfolioChart"></canvas></div>
-  <div id="portfolioChartInfo" class="notice">Tap a point on the chart to see that simulated equity value. The chart updates when simulated trades change your equity.</div>
+  <div id="portfolioChartInfo" class="notice">Tap a point on the chart to see that simulated equity value. Snapshots are recorded on simulated trades, on sample-market advances, and in Live mode at most once every 5 minutes on live refresh (throttled live equity snapshots).</div>
   <div id="portfolioRangeNote" class="notice"></div>
   <div class="grid">
     <div class="card"><div class="label">AVAILABLE CASH</div><strong id="portfolioCash">$300.00</strong></div>
@@ -436,7 +441,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <div id="positionDetail" class="detail-box" style="display:none"></div>
   <h2>Performance Statistics</h2>
   <div class="grid">
-    <div class="card"><div class="label">WIN RATE</div><strong id="pfWinRate">0%</strong></div>
+    <div class="card"><div class="label">CLOSED-TRADE WIN RATE</div><strong id="pfWinRate">0%</strong></div>
     <div class="card"><div class="label">COMPLETED TRADES</div><strong id="pfCompleted">0</strong></div>
     <div class="card"><div class="label">REALIZED P/L</div><strong id="pfRealized">$0.00</strong></div>
     <div class="card"><div class="label">TOTAL TRADING FEES</div><strong id="pfFees">$0.00</strong></div>
@@ -464,13 +469,13 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <h2>RIXO AI Brain — real AI</h2>
   <div class="card ai-brain" id="aiBrain">
     <div class="ai-brain-tag">REAL AI CHAT · AI-GENERATED · EDUCATIONAL · PAPER-TRADING ONLY</div>
-    <p class="notice">Chat with a real AI model through your Cloudflare Worker about your paper portfolio, risk, and what the indicators mean. It sees a summary of the data actually in this app right now (live, stale, sample, and missing data are labelled). It cannot trade, place orders, or change your account, and it is not financial advice. AI can be wrong — check important numbers in the app. The separate rule-based assistant below is not AI and still works if the AI is offline.</p>
+    <p class="notice">Chat with a real AI model through your Cloudflare Worker about your paper portfolio, risk, and what the indicators mean. It sees a summary of the data actually in this app right now (live, stale, sample, and missing data are labeled). It cannot trade, place orders, or change your account, and it is not financial advice. AI can be wrong — check important numbers in the app. The separate rule-based assistant below is not AI and still works if the AI is offline.</p>
     <div id="aiBrainStatus" class="ai-status" aria-live="polite">AI status: not checked yet.</div>
     <div class="label">TRY ASKING</div>
     <div class="ai-chips" id="aiSuggested">
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">Explain my portfolio risk</button>
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">What does RSI mean?</button>
-      <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">Why is AAPL HOLD?</button>
+      <button type="button" class="ai-chip" id="aiSignalChip" onclick="sendAiBrainSuggested(this)">Explain the current rule-based signal</button>
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">How is my drawdown?</button>
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">What should I learn next?</button>
     </div>
@@ -488,26 +493,26 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <h2>RIXO Rule-Based Assistant — not AI</h2>
   <div class="card">
     <div class="label">RULE-BASED ANALYSIS ENGINE — NOT A CONNECTED AI MODEL</div>
-    <p class="notice">This dashboard scores sample candles with transparent rules. It does not generate AI predictions, does not use live prices, and is not financial advice. Every score below shows exactly which indicators contributed to it.</p>
-    <label class="label" for="aiAsset">Asset to analyse</label>
+    <p class="notice">This dashboard scores candles with transparent rules — live Worker candles in Live mode (it will not silently substitute sample candles), clearly labeled sample candles in Simulated mode. It is not AI, not a prediction, and not financial advice. Every score below shows exactly which indicators contributed to it.</p>
+    <label class="label" for="aiAsset">Asset to analyze</label>
     <select id="aiAsset">
       <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&P 500 ETF Trust</option>
       <option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="EURUSD">EUR/USD · Forex</option>
     </select>
     <label class="label" for="aiTimeframe">Timeframe (illustrative aggregation)</label>
     <select id="aiTimeframe"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1D</option></select>
-    <button class="primary" onclick="renderAiAssistant()">ANALYSE WITH RIXO AI ASSISTANT</button>
+    <button class="primary" onclick="renderAiAssistant()">ANALYZE WITH RULE-BASED ASSISTANT (NOT AI)</button>
     <p class="notice">This is the rule-based fallback, not the real AI. For the real AI chat, use RIXO AI Brain at the top of this tab. These rules always work, even if the AI or your connection is down.</p>
     <div id="aiDashboard"></div>
   </div>
-  <h2>RIXO AI Scanner</h2>
+  <h2>RIXO Rule-Based Scanner — not AI</h2>
   <div class="card">
     <div class="label">SIMULATED SIGNAL REVIEW</div>
     <h2 id="signalTitle">Waiting for scan</h2>
-    <p id="signalText">Scan sample market candles to see an educational trend explanation.</p>
+    <p id="signalText">In Live mode this fetches live Worker candles (cached, credit-capped) and never silently uses sample candles; in Simulated mode it uses labeled sample candles.</p>
     <button class="primary" onclick="scanMarket()">ANALYZE MARKET</button>
   </div>
-  <p class="notice">This is rule-based educational analysis of sample candles. It is not a connected AI model, not a prediction of future prices, and not financial advice.</p>
+  <p class="notice">This is rule-based educational analysis of the candles labeled on each result. It is not a connected AI model, not a prediction of future prices, and not financial advice.</p>
   <h2>Custom Watchlist</h2>
   <div class="card">
     <p class="notice">The scanner runs on your watchlist. Add any supported symbol (AAPL, NVDA, TSLA, SPY, QQQ, DIA, IWM, GLD, BTC, ETH, EURUSD). Saved on this device with your account.</p>
@@ -541,7 +546,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <h2>Market Intelligence (Phase 9E)</h2>
   <div class="card intel" id="marketIntel">
     <div class="label">RULE-BASED CALCULATIONS — NOT REAL AI, NOT PREDICTIONS</div>
-    <p class="notice">Multi-timeframe trend, patterns, indicator votes, and a transparent confidence score, calculated only from candles actually available to the app. In live mode candles are fetched through your Worker only when you tap a button (60s cache reused; each uncached stock/forex timeframe uses one Twelve Data credit, crypto via Kraken uses none). In simulated mode sample candles are used and labelled sample. Stale or missing data is labelled, never filled in.</p>
+    <p class="notice">Multi-timeframe trend, patterns, indicator votes, and a transparent confidence score, calculated only from candles actually available to the app. In live mode candles are fetched through your Worker only when you tap a button (60s cache reused; each uncached stock/forex timeframe uses one Twelve Data credit, crypto via Kraken uses none). In simulated mode sample candles are used and labeled sample. Stale or missing data is labeled, never filled in.</p>
     <label class="label" for="intelSymbol">Symbol</label>
     <select id="intelSymbol">
       <option value="AAPL">AAPL · Apple</option><option value="NVDA">NVDA · NVIDIA</option><option value="TSLA">TSLA · Tesla</option><option value="SPY">SPY · SPDR S&amp;P 500 ETF Trust</option>
@@ -553,7 +558,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <div id="intelPatterns" class="health-list"></div>
     <div id="intelConfidence" class="health-list"></div>
     <h3>CORRELATION (1H, WATCHLIST)</h3>
-    <p class="intel-explain">Pearson correlation of hourly percentage returns between your watchlist symbols. Needs at least 20 overlapping returns per pair; pairs with less are labelled insufficient. Tapping may fetch up to 6 symbols (cache reused).</p>
+    <p class="intel-explain">Pearson correlation of hourly percentage returns between your watchlist symbols. Needs at least 20 overlapping returns per pair; pairs with less are labeled insufficient. Tapping may fetch up to 6 symbols (cache reused).</p>
     <button class="secondary" onclick="runCorrelation()">RUN CORRELATION CHECK</button>
     <div id="intelCorrelation" class="health-list"></div>
     <h3>STRATEGY BACKTEST (EMA 9/21 CROSS, LONG ONLY)</h3>
@@ -577,8 +582,8 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
 <section class="page" id="calculator">
   <h2>Risk Calculator</h2>
   <div class="card">
-    <label class="label">Account balance ($)</label>
-    <input id="calcBalance" type="number" value="300" min="0">
+    <label class="label">Account balance ($) — defaults to your current simulated equity; edit if you want a what-if</label>
+    <input id="calcBalance" type="number" min="0" step="any" oninput="this.dataset.userEdited='1'">
     <label class="label">Risk per trade (%)</label>
     <input id="riskPct" type="number" value="0.5" min="0.01" max="100" step="0.1">
     <label class="label">Entry price ($)</label>
@@ -610,7 +615,7 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
     <div id="riPeriods" class="health-list"></div>
     <h3>EXPOSURE &amp; CONCENTRATION</h3>
     <div id="riExposure" class="health-list"></div>
-    <h3>STREAKS &amp; WIN RATE</h3>
+    <h3>STREAKS &amp; CLOSED-TRADE WIN RATE</h3>
     <div id="riStreaks" class="health-list"></div>
     <h3>RISK WARNINGS</h3>
     <div id="riWarnings" class="health-list"></div>
@@ -639,14 +644,14 @@ input, select, textarea { font-size: 16px; min-height: 44px; }
   <button class="primary" onclick="exportAccount()">EXPORT SIMULATED ACCOUNT (DOWNLOAD JSON)</button>
   <div id="exportResult" class="notice"></div>
   <label class="label" for="importFile">Import a RIXO export file (.json)</label>
-  <input id="importFile" type="file" accept=".json,application/json">
-  <button class="primary" onclick="importAccountFromFile()">IMPORT SIMULATED ACCOUNT</button>
+  <input id="importFile" type="file" accept=".json,application/json" onchange="updateImportRestoreButtons()">
+  <button class="primary" id="importBtn" onclick="importAccountFromFile()" disabled>IMPORT SIMULATED ACCOUNT</button>
   <div id="importResult" class="notice"></div>
   <div id="importPreview" class="detail-box" style="display:none"></div>
   <h2>Automatic Restore Point</h2>
   <p class="notice">Before any import or reset replaces your account, RIXO automatically saves a restore point on this device. Restore it here if an import or reset was a mistake.</p>
   <div id="backupStatus" class="notice">No automatic restore point saved yet.</div>
-  <button class="secondary" onclick="restoreFromBackup()">RESTORE AUTOMATIC BACKUP</button>
+  <button class="secondary" id="restoreBtn" onclick="restoreFromBackup()" disabled>RESTORE AUTOMATIC BACKUP</button>
   <div id="historyList"></div>
   <button class="secondary" onclick="resetAccount()">Reset simulated account</button>
   <p class="notice">Resetting clears this browser's locally stored simulation history. It does not affect any real account, because none is connected.</p>
@@ -754,7 +759,185 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function fmtPrice(symbol, n) {
-  return Number(n).toLocaleString("en-US", { maximumFractionDigits: symbol === "EURUSD" ? 4 : 2 });
+  const digits = symbol === "EURUSD" ? 4 : 2;
+  return Number(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/* ================= PHASE 9B.1 HELPERS =================
+   Accuracy/safety fixes only. Paper-only; no broker, no automatic real
+   execution, AI cannot trade. Legacy positions/orders (no stored expiry)
+   are preserved exactly — expiry/decay applies ONLY to new options that
+   carry expiryAt, and order expiry ONLY to new orders that carry expiresAt. */
+function symbolCategory(symbol) {
+  if (symbol === "BTC" || symbol === "ETH") return "crypto";
+  if (symbol === "EURUSD") return "forex";
+  return "stock";
+}
+function etParts(now) {
+  const parts = {};
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(now)).forEach(function (x) { parts[x.type] = x.value; });
+  return { day: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(parts.weekday),
+    minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute) };
+}
+// Regular hours only (exchange holidays / early closes are not known here,
+// so this decides the LABEL, never freshness: trading still needs a quote
+// 60s old or less). Stocks Mon-Fri 9:30-16:00 ET; forex Sun 17:00-Fri
+// 17:00 ET approx; crypto 24/7.
+function marketIsOpen(symbol, now) {
+  const cat = symbolCategory(symbol);
+  if (cat === "crypto") return true;
+  const et = etParts(now === undefined ? Date.now() : now);
+  if (cat === "forex") {
+    if (et.day === 6) return false;
+    if (et.day === 0) return et.minutes >= 17 * 60;
+    if (et.day === 5) return et.minutes < 17 * 60;
+    return true;
+  }
+  return et.day >= 1 && et.day <= 5 && et.minutes >= 570 && et.minutes < 960;
+}
+// One honest status per quote. Freshness is ONLY quote.timestamp vs the 60s
+// window — a Worker's fetchedAt (if present) never makes an old quote fresh.
+// An explicit boolean marketOpen from the Worker is honoured for the label;
+// older Workers without it fall back to the regular-hours check above.
+function quoteStatus(symbol, quote, now, error) {
+  now = now === undefined ? Date.now() : now;
+  if (!quote) return error ? "provider-error" : "missing";
+  if (now - quote.timestamp <= 60000) return "fresh";
+  const open = typeof quote.marketOpen === "boolean" ? quote.marketOpen : marketIsOpen(symbol, now);
+  return open ? "stale" : "market-closed";
+}
+function volumeText(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n.toLocaleString("en-US") : "—";
+}
+function shortModelName(model) {
+  if (!model) return "";
+  const m = String(model);
+  if (/llama-3\.3-70b/i.test(m)) return "Llama 3.3 70B";
+  if (/llama-3\.2-3b/i.test(m)) return "Llama 3.2 3B";
+  if (/llama-3\.1-8b/i.test(m)) return "Llama 3.1 8B";
+  return m.split("/").pop().replace(/-instruct.*$/i, "").slice(0, 40);
+}
+function isLegacyOption(pos) {
+  return !!(pos && pos.kind === "option" && !Number.isFinite(Number(pos.expiryAt)));
+}
+function optionIntrinsic(price, strike, type) {
+  return type === "CALL" ? Math.max(0, price - strike) : Math.max(0, strike - price);
+}
+// Simulated premium model (labeled sample in the UI, not a live quote):
+// intrinsic + time value = underlying x 2% x sqrt(daysLeft/30). Time value
+// decays to exactly zero at expiry, so an expiring contract is worth its
+// intrinsic value only (0 if out of the money). The $0.05 floor applies
+// only before expiry. Legacy options keep the pre-9B.1 formula untouched.
+function simulatedOptionPremium(price, strike, type, daysLeft) {
+  const intrinsic = optionIntrinsic(price, strike, type);
+  if (!(daysLeft > 0)) return intrinsic;
+  return Math.max(0.05, intrinsic + price * 0.02 * Math.sqrt(daysLeft / 30));
+}
+function legacyOptionPremium(price, strike, type, expiryDays) {
+  return Math.max(0.05, optionIntrinsic(price, strike, type) +
+    price * 0.02 * Math.sqrt(Math.max(1, Number(expiryDays) || 7) / 30));
+}
+function optionDaysLeft(pos, now) {
+  return (Number(pos.expiryAt) - (now === undefined ? Date.now() : now)) / 86400000;
+}
+function optionPositionPremium(pos, price, now) {
+  if (isLegacyOption(pos)) return legacyOptionPremium(price, pos.strike, pos.optionType, pos.expiryDays);
+  return simulatedOptionPremium(price, pos.strike, pos.optionType, optionDaysLeft(pos, now));
+}
+function orderCreatedMs(o) {
+  if (Number.isFinite(Number(o.createdAt)) && Number(o.createdAt) > 0) return Number(o.createdAt);
+  if (Number(o.id) > 1000000000000) return Number(o.id); // ids were Date.now()
+  const t = Date.parse(o.date || "");
+  return Number.isFinite(t) ? t : null;
+}
+function ageDaysText(ms, now) {
+  if (!ms) return "age unknown";
+  const d = Math.max(0, Math.floor(((now === undefined ? Date.now() : now) - ms) / 86400000));
+  return d === 0 ? "placed today" : d + (d === 1 ? " day old" : " days old");
+}
+function buyingPowerBreakdown() {
+  const open = (state.orders || []).filter(function (o) { return o.type === "LIMIT_BUY"; });
+  const amounts = open.reduce(function (a, o) { return a + (Number(o.amount) || 0); }, 0);
+  const fees = amounts * FEE_RATE;
+  return { cash: state.cash, reservedAmounts: amounts, reservedFees: fees,
+    reserved: amounts + fees, orders: open.length,
+    buyingPower: Math.max(0, state.cash - amounts - fees) };
+}
+function updateImportRestoreButtons() {
+  const f = document.getElementById("importFile"), ib = document.getElementById("importBtn");
+  if (ib) ib.disabled = !(f && f.files && f.files.length);
+  const rb = document.getElementById("restoreBtn");
+  if (rb) rb.disabled = !(typeof readRestorePoint === "function" && readRestorePoint());
+}
+// Disable (with the reason on screen) any trading action whose required
+// live quote is stale/missing. The existing stale rejection in trade() etc.
+// stays as the backstop. Simulated mode is never disabled here.
+function tradeBlockReason(symbol) {
+  if (dataMode !== "live") return null;
+  const info = getTradingPrice(symbol);
+  if (info.fresh) return null;
+  const status = quoteStatus(symbol, liveQuotes[symbol], Date.now(), liveQuoteErrors[symbol]);
+  const why = status === "market-closed" ? "market closed (regular hours) — last quote is not fresh"
+    : status === "provider-error" ? "provider error: " + liveQuoteErrors[symbol]
+    : status === "missing" ? "no live quote fetched yet"
+    : "live quote is stale (older than 60 seconds)";
+  return symbol + " trading disabled in Live mode: " + why +
+    ". Refresh live data, or switch to Simulated to practise with sample prices. No sample price is substituted.";
+}
+function updateTradeAvailability() {
+  const sel = document.getElementById("tradeAsset");
+  if (sel) {
+    const reason = tradeBlockReason(sel.value);
+    ["quickBuyBtn", "quickSellBtn"].forEach(function (id) {
+      const b = document.getElementById(id); if (b) b.disabled = !!reason;
+    });
+    const note = document.getElementById("tradeAvailability");
+    if (note) note.textContent = reason || "";
+  }
+  const osel = document.getElementById("orderAsset");
+  if (osel) {
+    const reason = tradeBlockReason(osel.value);
+    const b = document.getElementById("placeOrderBtn"); if (b) b.disabled = !!reason;
+    const note = document.getElementById("orderAvailability");
+    if (note) note.textContent = reason || "";
+    const lbl = document.getElementById("orderTriggerLabel");
+    if (lbl) lbl.textContent = dataMode === "live" ? "Trigger price (live quote)" : "Trigger price (sample price)";
+  }
+  updateOrderForm();
+  updateImportRestoreButtons();
+  const sw = document.getElementById("switchLiveBtn");
+  if (sw) sw.style.display = dataMode === "live" ? "none" : "";
+  const bp = document.getElementById("buyingPowerBreakdown");
+  if (bp) {
+    const d = buyingPowerBreakdown();
+    bp.textContent = "Buying power = cash " + money(d.cash) + " − reserved limit-buy amounts " +
+      money(d.reservedAmounts) + " (" + d.orders + " open order(s)) − reserved fees " + money(d.reservedFees) +
+      " = " + money(d.buyingPower) + ". Reserved cash is released if an order is cancelled or expires.";
+  }
+  // Risk Calculator follows current equity until the user edits it.
+  const calc = document.getElementById("calcBalance");
+  if (calc && document.activeElement !== calc && !calc.dataset.userEdited) {
+    calc.value = portfolio().equity.toFixed(2);
+  }
+  updateAiSignalChip();
+}
+function updateAiSignalChip() {
+  const chip = document.getElementById("aiSignalChip");
+  if (!chip) return;
+  let text = "Explain the current rule-based signal";
+  try {
+    if (typeof lastScannerScan !== "undefined" && lastScannerScan && lastScannerScan.results && lastScannerScan.results[0]) {
+      const r = lastScannerScan.results[0];
+      text = "Why is " + r.symbol + " " + r.signal + " in the rule-based scan?";
+    } else if (typeof lastRuleBasedAnalysis !== "undefined" && lastRuleBasedAnalysis) {
+      const a = lastRuleBasedAnalysis.analysis;
+      text = "Why is " + a.symbol + " " + a.signal + " in the rule-based analysis?";
+    }
+  } catch (e) {}
+  chip.textContent = text;
 }
 
 /* ================= SAMPLE CANDLES ================= */
@@ -814,8 +997,70 @@ function valuationPrice(symbol) {
   return markPrice(symbol);
 }
 function currentValue(pos) {
-  if (pos.kind === "option") return pos.contracts * optionPremium(pos.symbol, pos.strike, pos.optionType, pos.expiryDays) * 100;
+  if (pos.kind === "option") {
+    // Expired new options retain no active value (settlement below credits
+    // intrinsic value; if settlement is deferred for lack of a live quote
+    // the value is 0 pending, never a sample-price guess). Legacy options
+    // (no expiryAt) keep their pre-9B.1 model value exactly.
+    if (!isLegacyOption(pos) && Date.now() >= Number(pos.expiryAt)) return 0;
+    return pos.contracts * optionPositionPremium(pos, valuationPrice(pos.symbol)) * 100;
+  }
   return pos.qty * valuationPrice(pos.symbol);
+}
+// Deterministic simulated settlement for NEW options only (expiryAt set).
+// On/after expiry: intrinsic value x 100 x contracts credited as simulated
+// cash (0 if out of the money), no exit fee on expiry, history + transaction
+// recorded, position removed. Underlying price: latest live quote in Live
+// mode (may be the closing/stale quote — recorded as such; if NO live quote
+// exists settlement is deferred, never settled on a sample price), sample
+// mark in Simulated mode. Legacy options are never touched here.
+function settleExpiredOptions(now) {
+  now = now === undefined ? Date.now() : now;
+  let settled = 0;
+  for (let i = state.positions.length - 1; i >= 0; i--) {
+    const pos = state.positions[i];
+    if (pos.kind !== "option" || isLegacyOption(pos) || now < Number(pos.expiryAt)) continue;
+    let price = null, sourceNote = "";
+    if (dataMode === "live") {
+      const q = liveQuotes[pos.symbol];
+      if (!q) continue; // deferred: no live quote, no sample substitution
+      price = q.price; sourceNote = "latest live quote";
+    } else { price = markPrice(pos.symbol); sourceNote = "sample price"; }
+    const intrinsic = optionIntrinsic(price, pos.strike, pos.optionType);
+    const proceeds = intrinsic * 100 * pos.contracts;
+    const net = proceeds - pos.cost - pos.entryFee;
+    const label = pos.optionType + " " + pos.symbol + " @" + pos.strike;
+    state.cash += proceeds;
+    state.history.unshift({ symbol: label + " (expired, simulated settlement)",
+      qty: pos.contracts, entry: pos.premiumEntry, exit: intrinsic,
+      gross: proceeds - pos.cost, fees: pos.entryFee, net: net,
+      date: new Date(now).toLocaleString() });
+    state.transactions.unshift({ type: "EXPIRY", symbol: label, qty: pos.contracts,
+      price: intrinsic, amount: proceeds, fee: 0, net: net,
+      date: new Date(now).toLocaleString(), source: dataMode,
+      note: "Simulated expiry settlement at intrinsic value (" + sourceNote + " " +
+        fmtPrice(pos.symbol, price) + "); " + (intrinsic > 0 ? "in the money" : "out of the money, worth $0") +
+        ". No exit fee. Paper only." });
+    state.positions.splice(i, 1); settled++;
+  }
+  if (settled) saveState();
+  return settled;
+}
+// New orders with a chosen expiration only. Existing/legacy orders have no
+// expiresAt and are grandfathered GTC — never silently cancelled.
+function expireOrders(now) {
+  now = now === undefined ? Date.now() : now;
+  let expired = 0;
+  (state.orders || []).slice().forEach(function (o) {
+    if (!Number.isFinite(Number(o.expiresAt)) || now < Number(o.expiresAt)) return;
+    state.orders = state.orders.filter(function (x) { return x !== o; });
+    state.orderHistory.unshift({ type: o.type, symbol: o.symbol, amount: o.amount || 0,
+      trigger: o.trigger, price: null, fee: 0, net: null,
+      status: "expired — reservation released", date: new Date(now).toLocaleString() });
+    expired++;
+  });
+  if (expired) saveState();
+  return expired;
 }
 function portfolio() {
   let marketValue = state.positions.reduce(function (sum, p) { return sum + currentValue(p); }, 0);
@@ -823,6 +1068,7 @@ function portfolio() {
   return { marketValue: marketValue, equity: equity, pl: equity - STARTING_CASH };
 }
 function render() {
+  settleExpiredOptions(); expireOrders();
   const p = portfolio();
   document.getElementById("equity").textContent = money(p.equity);
   document.getElementById("cash").textContent = money(state.cash);
@@ -832,7 +1078,7 @@ function render() {
   document.getElementById("closedTrades").textContent = state.history.length;
   const wins = state.history.filter(function (t) { return t.net > 0; }).length;
   const losses = state.history.filter(function (t) { return t.net < 0; }).length;
-  document.getElementById("winRate").textContent = state.history.length ? Math.round(wins / state.history.length * 100) + "%" : "0%";
+  document.getElementById("winRate").textContent = state.history.length ? Math.round(wins / state.history.length * 100) + "% (" + wins + "/" + state.history.length + " closed)" : "— (no closed trades)";
   const realized = state.history.reduce(function (s, t) { return s + t.net; }, 0);
   document.getElementById("realized").textContent = money(realized);
   document.getElementById("winLoss").textContent = wins + " / " + losses;
@@ -861,6 +1107,7 @@ function render() {
   renderRiskWarnings();
   updateDataStatus();
   updateOfflineStatus();
+  updateTradeAvailability();
 }
 
 /* ================= BUY / SELL (SIMULATION ONLY) ================= */
@@ -912,17 +1159,14 @@ function closePositionByIndex(index, askConfirm) {
     const live = getTradingPrice(position.symbol);
     if (!live.fresh) { alert("ORDER REJECTED — " + live.reason + "\n\nSwitch to Simulated mode, or refresh live data and try again. Position was not closed."); return; }
     if (position.kind === "option") {
-      const underlyingPrice = live.price;
-      const intrinsic = position.optionType === "CALL" ? Math.max(0, underlyingPrice - position.strike) : Math.max(0, position.strike - underlyingPrice);
-      const timeValue = underlyingPrice * 0.02 * Math.sqrt(Math.max(1, position.expiryDays) / 30);
-      current = Math.max(0.05, intrinsic + timeValue);
+      current = optionPositionPremium(position, live.price);
     } else {
       current = live.price;
     }
   }
   if (position.kind === "option") {
     // In live mode, current was already set from the fresh live underlying price above; in simulated mode, use the sample premium.
-    if (dataMode !== "live") current = optionPremium(position.symbol, position.strike, position.optionType, position.expiryDays);
+    if (dataMode !== "live") current = optionPositionPremium(position, markPrice(position.symbol));
     proceeds = current * 100 * position.contracts;
     gross = proceeds - position.cost;
     exitFee = proceeds * FEE_RATE;
@@ -961,9 +1205,16 @@ function renderPositions() {
     const name = pos.kind === "option" ? pos.optionType + " " + pos.symbol + " @" + pos.strike : pos.symbol;
     div.innerHTML = '<div class="row"><strong>' + escapeHtml(name) + '</strong>' +
       '<strong class="' + (unrealized >= 0 ? "green" : "red") + '">' + money(unrealized) + '</strong></div>' +
-      '<div class="notice">Value ' + money(value) + ' · Cost ' + money(cost) + '</div>';
+      '<div class="notice">Value ' + money(value) + ' · Cost ' + money(cost) +
+      (pos.kind === "option" ? (isLegacyOption(pos)
+        ? '<br>Legacy option — no expiry stored (bought before expiry tracking). Preserved at its current simulated model value; it will not auto-expire. Decision needed: keep grandfathered, assign an expiry, or settle manually.'
+        : '<br>Simulated expiry ' + new Date(Number(pos.expiryAt)).toLocaleDateString() +
+          (Date.now() >= Number(pos.expiryAt) ? ' — expired, settlement pending a live quote (active value $0)' :
+           ' (' + Math.max(0, optionDaysLeft(pos)).toFixed(1) + ' days left; time value decays to $0 at expiry)')) : '') + '</div>';
     const btn = document.createElement("button");
     btn.className = "secondary"; btn.textContent = "Close (simulated)";
+    const block = tradeBlockReason(pos.symbol);
+    if (block) { btn.disabled = true; const n = document.createElement("div"); n.className = "notice"; n.textContent = block; div.appendChild(n); }
     btn.onclick = function () { closePositionByIndex(i, true); };
     div.appendChild(btn);
     el.appendChild(div);
@@ -988,9 +1239,9 @@ function renderMarkets() {
       const quote = liveQuotes[symbol];
       const divLive = document.createElement("div"); divLive.className = "asset row";
       if (!quote) {
-        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · Live price unavailable' + (liveQuoteErrors[symbol] ? ' (' + escapeHtml(liveQuoteErrors[symbol]) + ')' : '') + '</small></div><div style="text-align:right"><strong>—</strong></div>';
+        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + (liveQuoteErrors[symbol] ? 'Provider error' : (marketIsOpen(symbol) ? 'Live price unavailable' : 'Market closed — no live quote fetched')) + (liveQuoteErrors[symbol] ? ' (' + escapeHtml(liveQuoteErrors[symbol]) + ')' : '') + '</small></div><div style="text-align:right"><strong>—</strong></div>';
       } else {
-        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + escapeHtml(quote.source || "live") + ' · Vol ' + (quote.volume || 0).toLocaleString() + ' · ' + new Date(quote.timestamp).toLocaleTimeString() + ' · ' + freshnessLabel(quote) + '</small></div>' +
+        divLive.innerHTML = '<div><strong>' + symbol + '</strong><small>' + categoryLabels[categories[symbol]] + ' · ' + escapeHtml(quote.source || "live") + ' · Vol ' + volumeText(quote.volume) + ' · ' + new Date(quote.timestamp).toLocaleTimeString() + ' · ' + freshnessLabel(quote, symbol) + '</small></div>' +
           '<div style="text-align:right"><strong>' + fmtPrice(symbol, quote.price) + '</strong><small class="' + (quote.change >= 0 ? "green" : "red") + '">' + (quote.change >= 0 ? "+" : "") + quote.change.toFixed(2) + '%</small></div>';
         divLive.onclick = function () { document.getElementById("chartAsset").value = symbol; onChartAssetChange(); showPage("home", document.querySelector(".tab")); };
       }
@@ -1018,15 +1269,13 @@ function sampleExpiries() {
   const d = new Date();
   for (let k = 0; k < 3; k++) {
     const date = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * (k + 1));
-    out.push({ label: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " (sample)", days: 7 * (k + 1) });
+    out.push({ label: date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " (simulated)", days: 7 * (k + 1),
+      expiryAt: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 16, 0, 0).getTime() });
   }
   return out;
 }
 function optionPremium(underlying, strike, type, days) {
-  const price = valuationPrice(underlying);
-  const intrinsic = type === "CALL" ? Math.max(0, price - strike) : Math.max(0, strike - price);
-  const timeValue = price * 0.02 * Math.sqrt(Math.max(1, days) / 30);
-  return Math.max(0.05, intrinsic + timeValue);
+  return simulatedOptionPremium(valuationPrice(underlying), strike, type, days);
 }
 function renderOptions() {
   const el = document.getElementById("optionsChain");
@@ -1036,27 +1285,33 @@ function renderOptions() {
   const base = Math.round(price / step) * step;
   const strikes = [base - step, base, base + step];
   const expiry = sampleExpiries()[0];
-  let html = '<p class="notice">Underlying ' + (dataMode === "live" && liveQuotes[underlying] ? "live price" : "sample price") + ': ' + fmtPrice(underlying, price) + ' · Expiry: ' + expiry.label + '</p>';
+  const optBlock = tradeBlockReason(underlying);
+  if (dataMode === "live" && !liveQuotes[underlying]) {
+    el.innerHTML = '<p class="notice">Live price for ' + escapeHtml(underlying) +
+      ' is unavailable, so no simulated option chain is shown on a sample price. ' + escapeHtml(optBlock || "") + '</p>';
+    return;
+  }
+  let html = '<p class="notice">Underlying ' + (dataMode === "live" ? (liveQuotes[underlying] ? "live price (" + quoteStatus(underlying, liveQuotes[underlying], Date.now(), liveQuoteErrors[underlying]) + ")" : "live price unavailable — chain below is not tradeable") : "sample price") + ': ' + fmtPrice(underlying, price) + ' · Simulated expiry: ' + expiry.label + '</p>' +
+    (optBlock ? '<p class="notice">' + escapeHtml(optBlock) + '</p>' : '');
   html += '<table class="opt-table"><tr><th>Strike</th><th>Call</th><th>Put</th><th></th></tr>';
   strikes.forEach(function (strike) {
     const call = optionPremium(underlying, strike, "CALL", expiry.days);
     const put = optionPremium(underlying, strike, "PUT", expiry.days);
     html += '<tr><td>' + strike + '</td><td>' + money(call) + '</td><td>' + money(put) + '</td>' +
-      '<td><button class="secondary" onclick="tradeOption(\'CALL\',' + strike + ',' + expiry.days + ')">Buy Call</button> ' +
-      '<button class="secondary" onclick="tradeOption(\'PUT\',' + strike + ',' + expiry.days + ')">Buy Put</button></td></tr>';
+      '<td><button class="secondary"' + (optBlock ? ' disabled' : '') + ' onclick="tradeOption(\'CALL\',' + strike + ',' + expiry.days + ',' + expiry.expiryAt + ')">Buy Call</button> ' +
+      '<button class="secondary"' + (optBlock ? ' disabled' : '') + ' onclick="tradeOption(\'PUT\',' + strike + ',' + expiry.days + ',' + expiry.expiryAt + ')">Buy Put</button></td></tr>';
   });
-  html += '</table><p class="notice">Premiums are sample calculations (intrinsic value + illustrative time value), not live option quotes. One contract = 100 shares in this simulator.</p>';
+  html += '</table><p class="notice">Premiums are simulated calculations, not live option quotes: intrinsic value + time value (underlying × 2% × √(days left/30)). Time value decays daily to $0 at the simulated expiry above, when the contract settles at intrinsic value only ($0 if out of the money, no exit fee). One contract = 100 shares in this simulator.</p>';
   el.innerHTML = html;
 }
-function tradeOption(type, strike, days) {
+function tradeOption(type, strike, days, expiryAt) {
   const underlying = document.getElementById("optUnderlying").value;
   const amount = Number(document.getElementById("optAmount").value);
   let premium;
   if (dataMode === "live") {
     const live = getTradingPrice(underlying);
     if (!live.fresh) { alert("ORDER REJECTED — " + live.reason + "\n\nSwitch to Simulated mode, or refresh live data and try again. No order was placed."); return; }
-    const intrinsic = type === "CALL" ? Math.max(0, live.price - strike) : Math.max(0, strike - live.price);
-    premium = Math.max(0.05, intrinsic + live.price * 0.02 * Math.sqrt(Math.max(1, days) / 30));
+    premium = simulatedOptionPremium(live.price, strike, type, days);
   } else {
     premium = optionPremium(underlying, strike, type, days);
   }
@@ -1066,9 +1321,10 @@ function tradeOption(type, strike, days) {
   const total = amount + fee;
   if (total > buyingPower()) { alert("Not enough simulated buying power, including the trading fee and cash reserved for open limit-buy orders. Available buying power: " + money(buyingPower())); return; }
   const optWarnings = riskWarningText(amount);
-  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nBuy " + type + " " + underlying + " @" + strike + " for " + money(amount) + " plus a " + money(fee) + " fee?" + (optWarnings ? "\n\nRISK WARNING:\n" + optWarnings : ""))) return;
+  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nBuy " + type + " " + underlying + " @" + strike + " (simulated expiry " + new Date(Number.isFinite(Number(expiryAt)) ? Number(expiryAt) : Date.now() + days * 86400000).toLocaleDateString() + "; time value decays to $0 then) for " + money(amount) + " plus a " + money(fee) + " fee?" + (optWarnings ? "\n\nRISK WARNING:\n" + optWarnings : ""))) return;
   state.cash -= total;
-  state.positions.push({ id: Date.now(), kind: "option", symbol: underlying, optionType: type, strike: strike, expiryDays: days, premiumEntry: premium, contracts: contracts, cost: amount, entryFee: fee });
+  const expiryMs = Number.isFinite(Number(expiryAt)) ? Number(expiryAt) : Date.now() + days * 86400000;
+  state.positions.push({ id: Date.now(), kind: "option", symbol: underlying, optionType: type, strike: strike, expiryDays: days, expiryAt: expiryMs, premiumEntry: premium, contracts: contracts, cost: amount, entryFee: fee });
   state.transactions.unshift({ type: "BUY", symbol: type + " " + underlying + " @" + strike, qty: contracts, price: premium, amount: amount, fee: fee, net: null, date: new Date().toLocaleString(), source: dataMode });
   saveState(); recordEquity(); render(); alert("Simulated option position opened. No real order was sent.");
 }
@@ -1079,7 +1335,7 @@ function recordEquity() {
   const eq = portfolio().equity;
   const last = state.equityHistory[state.equityHistory.length - 1];
   if (!last || Math.abs(last.equity - eq) > 0.005) {
-    state.equityHistory.push({ t: Date.now(), equity: eq });
+    state.equityHistory.push({ t: Date.now(), equity: eq, mode: dataMode });
     if (state.equityHistory.length > 500) state.equityHistory.shift();
     saveState();
   }
@@ -1177,7 +1433,7 @@ function renderPortfolio() {
   const losses = state.history.filter(function (t) { return t.net < 0; }).length;
   const realized = state.history.reduce(function (s, t) { return s + t.net; }, 0);
   const fees = state.history.reduce(function (s, t) { return s + t.fees; }, 0) + state.positions.reduce(function (s, pos) { return s + pos.entryFee; }, 0);
-  if (el("pfWinRate")) el("pfWinRate").textContent = state.history.length ? Math.round(wins / state.history.length * 100) + "%" : "0%";
+  if (el("pfWinRate")) el("pfWinRate").textContent = state.history.length ? Math.round(wins / state.history.length * 100) + "% (" + wins + "/" + state.history.length + " closed; open positions excluded)" : "—";
   if (el("pfCompleted")) el("pfCompleted").textContent = state.history.length;
   if (el("pfRealized")) el("pfRealized").textContent = money(realized);
   if (el("pfFees")) el("pfFees").textContent = money(fees);
@@ -1206,7 +1462,7 @@ function renderPortfolio() {
   renderTransactions();
   drawPortfolioChart();
   const rangeNote = document.getElementById("portfolioRangeNote");
-  if (rangeNote) rangeNote.textContent = "Showing " + filteredEquityHistory().length + " simulated equity snapshot(s) for " + portfolioRange + ". Snapshots are recorded when simulated trades execute or the sample market advances — this is not a real historical market series.";
+  if (rangeNote) rangeNote.textContent = "Showing " + filteredEquityHistory().length + " simulated equity snapshot(s) for " + portfolioRange + ". Snapshots are recorded on simulated trades, sample-market advances, and in Live mode at most once every 5 minutes on live refresh — this is not a real historical market series. Older snapshots did not record Live/Simulated mode, so a jump may include sample→live revaluation.";
 }
 function renderInvestments() {
   const el = document.getElementById("investmentsList");
@@ -1239,12 +1495,13 @@ function showPositionDetail(key) {
     '<div class="notice">Quantity: ' + qtyLabel + '<br>Average purchase price: ' + money(g.avgPrice) +
     '<br>Current simulated price: ' + money(g.currentPrice) + '<br>Cost: ' + money(g.cost) +
     '<br>Current value: ' + money(g.value) + '<br>Unrealized P/L: ' + money(g.unrealized) +
-    '<br>Fees paid on entry: ' + money(g.entryFee) + '<br><small>Sample data only. No real order is placed.</small></div>' +
+    '<br>Fees paid on entry: ' + money(g.entryFee) + '<br><small>' + (dataMode === "live" ? "Valued at latest live quote where fetched; option premiums are simulated calculations." : "Sample data only.") + ' No real order is placed.</small></div>' +
     '<label class="label" for="detailAmount">Dollar amount for Buy</label>' +
     '<input id="detailAmount" type="number" min="1" step="1" value="25">' +
     '<div class="trade-buttons">' +
-    '<button class="primary buy" onclick="buyFromDetail()">BUY MORE</button>' +
-    '<button class="primary sell" onclick="closeGroupedPosition()">SELL / CLOSE</button></div>';
+    '<button class="primary buy"' + (tradeBlockReason(g.symbol) ? ' disabled' : '') + ' onclick="buyFromDetail()">BUY MORE</button>' +
+    '<button class="primary sell"' + (tradeBlockReason(g.symbol) ? ' disabled' : '') + ' onclick="closeGroupedPosition()">SELL / CLOSE</button></div>' +
+    (tradeBlockReason(g.symbol) ? '<p class="notice">' + escapeHtml(tradeBlockReason(g.symbol)) + '</p>' : '');
 }
 function buyFromDetail() {
   const g = groupedInvestments().find(function (x) { return x.key === selectedInvestmentKey; });
@@ -1329,33 +1586,50 @@ function resetAccount() {
 }
 
 /* ================= SCANNER (RULE-BASED, EDUCATIONAL ONLY) ================= */
-function scanMarket() {
+async function scanMarket() {
  const tf=document.getElementById('scannerTimeframe').value;
- // Phase 6: in live mode, do not silently run a sample scan. If no live candles are available, explain and offer an explicitly labelled simulated scan.
+ // 9B.1: in Live mode the old scanner uses ONLY live Worker candles.
+ // Previously, if any symbol had live candles the rest silently fell back
+ // to sample candles (labeled per row, but mixed). Now missing symbols
+ // are fetched through the existing 60s-cached candle path on this tap,
+ // capped at 6 uncached stock/forex symbols to protect Twelve Data
+ // credits (crypto via Kraken uses none); anything still unavailable is
+ // listed as unavailable, never scanned on sample data.
+ let scanSymbols = watchlistSymbols(), unavailable = [];
  if (dataMode === "live" && !forceSimulatedScan) {
-   const hasLive = watchlistSymbols().some(function (sym) { return liveCandles[sym] && liveCandles[sym].length; });
-   if (!hasLive) {
+   document.getElementById('signalText').textContent = 'Fetching live candles via your Worker (cached where possible)…';
+   let uncached = 0;
+   for (const sym of scanSymbols) {
+     if (hasLiveCandles(sym)) continue;
+     const cached = candleCache[sym + "|" + tf] && Date.now() - candleCache[sym + "|" + tf].at < CANDLE_CACHE_MS;
+     if (!cached && symbolCategory(sym) !== "crypto" && uncached >= 6) { unavailable.push(sym + " (skipped this scan to protect Twelve Data credits — scan again in a minute)"); continue; }
+     if (!cached && symbolCategory(sym) !== "crypto") uncached++;
+     try { liveCandles[sym] = await fetchCandlesCached(sym, tf); }
+     catch (err) { unavailable.push(sym + " (" + err.message + ")"); }
+   }
+   scanSymbols = scanSymbols.filter(hasLiveCandles);
+   if (!scanSymbols.length) {
      document.getElementById('signalTitle').textContent = 'Live scanner unavailable';
-     document.getElementById('signalText').textContent = 'No live candles have been fetched yet. Refresh live data first, or run a clearly labelled simulated scan instead — sample prices will never be presented as live data.';
+     document.getElementById('signalText').textContent = 'No live candles could be fetched' + (unavailable.length ? ': ' + unavailable.join('; ') : '') + '. Sample candles are not substituted in Live mode.';
      const list = document.getElementById('scanResults'); list.replaceChildren();
-     const btn = document.createElement('button'); btn.className = 'primary'; btn.textContent = 'Run simulated scan (sample data, clearly labelled)';
+     const btn = document.createElement('button'); btn.className = 'primary'; btn.textContent = 'Run simulated scan (sample data, clearly labeled)';
      btn.onclick = function () { runSimulatedScan(); };
-     list.appendChild(btn); return;
+     list.appendChild(btn); return [];
    }
  }
- const results=watchlistSymbols().map(symbol=>{
+ const results=scanSymbols.map(symbol=>{
   const cs=scanCandles(symbol,tf), values=cs.map(c=>c.close);
   const last=values[values.length-1], prior=values[Math.max(0,values.length-2)];
   // Phase 4 fix: RSI needs 15+ candles and MACD needs 26+. With fewer aggregated
   // candles (e.g. 1D gives only 9), the old code treated RSI 50 / MACD 0 as a
-  // directional signal. Now insufficient data is neutral, and is labelled as such.
+  // directional signal. Now insufficient data is neutral, and is labeled as such.
   const hasRsi=values.length>14, hasMacd=values.length>=26;
   const rsi=hasRsi?rsiValue(values):null, macd=hasMacd?macdValue(values):null, ma=smaAt(values,values.length-1,Math.min(10,values.length));
   let score=(last>ma?1:(last<ma?-1:0))+(hasRsi?(rsi>55?1:rsi<45?-1:0):0)+(hasMacd?(macd>0?1:(macd<0?-1:0)):0);
   const signal=score>=2?'BUY':score<=-2?'SELL':'HOLD';
   const reasons=[last>ma?'Above short moving average':'Below short moving average',
-    hasRsi?('RSI '+rsi.toFixed(1)+(rsi>70?' (overbought zone)':rsi<30?' (oversold zone)':'')):'RSI: not enough sample candles (need 15+)',
-    hasMacd?('MACD '+(macd>=0?'positive':'negative')):'MACD: not enough sample candles (need 26+)'];
+    hasRsi?('RSI '+rsi.toFixed(1)+(rsi>70?' (overbought zone)':rsi<30?' (oversold zone)':'')):'RSI: not enough candles (need 15+)',
+    hasMacd?('MACD '+(macd>=0?'positive':'negative')):'MACD: not enough candles (need 26+)'];
   const volVals=values; const vMean=volVals.reduce((a,b)=>a+b,0)/volVals.length; const vol=Math.sqrt(volVals.reduce((a,b)=>a+(b-vMean)*(b-vMean),0)/volVals.length)/vMean*100;
   const trendStrength=Math.abs(score)>=3||Math.abs((last-prior)/prior*100)>=2?'Strong':(Math.abs(score)>=2||Math.abs((last-prior)/prior*100)>=1?'Moderate':'Weak');
   const riskLevel=vol>3?'High':(vol>1.5?'Medium':'Low');
@@ -1366,7 +1640,10 @@ function scanMarket() {
  document.getElementById('signalTitle').textContent=first.symbol+' · '+first.signal+' (RULE-BASED)';
  document.getElementById('signalText').textContent=first.reasons.join(' · ')+'. '+(first.source==='live'?'Live candles via Worker.':'Sample prices only.')+' Signals are rule-based, educational, and can be wrong — not predictions.';
  const list=document.getElementById('scanResults');list.replaceChildren();
- results.forEach(r=>{const box=document.createElement('div');box.className='asset';const heading=document.createElement('strong');heading.textContent=r.symbol+' — '+r.signal;const details=document.createElement('p');details.className='notice';details.textContent=r.reasons.join(' · ')+' · Change '+r.change.toFixed(2)+'% · Trend: '+r.trendStrength+' · Risk: '+r.riskLevel+' · Volatility '+(r.volatility||0).toFixed(2)+'% · '+tf+' · '+(r.source==='live'?'Live candles via Worker.':'Sample data only.')+' Rule-based signal, not AI or a forecast.';const btn=document.createElement('button');btn.className='secondary';btn.textContent='Chart this (sample)';btn.onclick=function(){chartScannerAsset(r.symbol);};const explainBtn=document.createElement('button');explainBtn.className='secondary';explainBtn.textContent='Why this signal?';explainBtn.onclick=function(){renderSignalBreakdown(r.symbol);};box.append(heading,details,btn,explainBtn);list.append(box);});
+ results.forEach(r=>{const box=document.createElement('div');box.className='asset';const heading=document.createElement('strong');heading.textContent=r.symbol+' — '+r.signal;const details=document.createElement('p');details.className='notice';details.textContent=r.reasons.join(' · ')+' · Change '+r.change.toFixed(2)+'% · Trend: '+r.trendStrength+' · Risk: '+r.riskLevel+' · Volatility '+(r.volatility||0).toFixed(2)+'% · '+tf+' · '+(r.source==='live'?'Live candles via Worker.':'Sample data only.')+' Rule-based signal, not AI or a forecast.';const btn=document.createElement('button');btn.className='secondary';btn.textContent=r.source==='live'?'Chart this (live)':'Chart this (sample)';btn.onclick=function(){chartScannerAsset(r.symbol);};const explainBtn=document.createElement('button');explainBtn.className='secondary';explainBtn.textContent='Why this signal?';explainBtn.onclick=function(){renderSignalBreakdown(r.symbol);};box.append(heading,details,btn,explainBtn);list.append(box);});
+ if (unavailable.length) { const n=document.createElement('p'); n.className='notice'; n.textContent='Not scanned (no sample substitution in Live mode): '+unavailable.join('; '); list.append(n); }
+ updateAiSignalChip();
+ return results;
 }
 
 function chartScannerAsset(symbol) {
@@ -1454,13 +1731,17 @@ function reservedForOrders() {
 }
 function buyingPower() { return Math.max(0, state.cash - reservedForOrders()); }
 function updateOrderForm() {
-  const type = document.getElementById("orderType").value;
+  const typeEl = document.getElementById("orderType"); if (!typeEl) return;
+  const type = typeEl.value;
   const wrap = document.getElementById("orderAmountWrap");
   const note = document.getElementById("orderFormNote");
-  if (type === "LIMIT_BUY") { wrap.style.display = "block"; note.textContent = "Limit Buy: fills on the next sample-market advance if the sample price is at or below your trigger. Cash for this order is reserved from buying power until it fills or is cancelled."; }
-  else if (type === "LIMIT_SELL") { wrap.style.display = "none"; note.textContent = "Limit Sell: closes all stock positions for the asset on the next sample-market advance if the sample price is at or above your trigger."; }
-  else if (type === "STOP_LOSS") { wrap.style.display = "none"; note.textContent = "Stop-Loss: closes all stock positions for the asset on the next sample-market advance if the sample price is at or below your trigger."; }
-  else { wrap.style.display = "none"; note.textContent = "Take-Profit: closes all stock positions for the asset on the next sample-market advance if the sample price is at or above your trigger."; }
+  const src = dataMode === "live" ? "fresh live quote on a live refresh" : "sample price on the next sample-market advance";
+  if (wrap) wrap.style.display = type === "LIMIT_BUY" ? "block" : "none";
+  if (!note) return;
+  if (type === "LIMIT_BUY") note.textContent = "Limit Buy: fills when the " + src + " is at or below your trigger. Cash + fee are reserved from buying power until it fills, is cancelled, or expires.";
+  else if (type === "LIMIT_SELL") note.textContent = "Limit Sell: closes all stock positions for the asset when the " + src + " is at or above your trigger.";
+  else if (type === "STOP_LOSS") note.textContent = "Stop-Loss: closes all stock positions for the asset when the " + src + " is at or below your trigger.";
+  else note.textContent = "Take-Profit: closes all stock positions for the asset when the " + src + " is at or above your trigger.";
 }
 function placeOrder() {
   const type = document.getElementById("orderType").value;
@@ -1482,10 +1763,15 @@ function placeOrder() {
     const hasPosition = state.positions.some(function (pos) { return pos.symbol === symbol && pos.kind !== "option"; });
     if (!hasPosition) { alert("No open stock position for " + symbol + " to attach this order to. Open a simulated position first."); return; }
   }
-  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nPlace a " + type.replace("_", " ") + " order for " + symbol + " at trigger " + trigger + (type === "LIMIT_BUY" ? " for " + money(amount) + " (plus fee, reserved from buying power)" : " (closes stock positions for this asset when triggered)") + "?\nThis order only fills when the sample market advances. No real order is sent.")) return;
-  state.orders.push({ id: Date.now(), type: type, symbol: symbol, amount: type === "LIMIT_BUY" ? amount : 0, trigger: trigger, date: new Date().toLocaleString() });
+  if (!confirm("PAPER TRADE — SIMULATED — NO REAL MONEY\n\nPlace a " + type.replace("_", " ") + " order for " + symbol + " at trigger " + trigger + (type === "LIMIT_BUY" ? " for " + money(amount) + " (plus fee, reserved from buying power)" : " (closes stock positions for this asset when triggered)") + "?\nChecked on live refresh (fresh quote only) or sample-market advance. No real order is sent.")) return;
+  const expirySel = document.getElementById("orderExpiry");
+  const expiryChoice = expirySel ? expirySel.value : "GTC";
+  const placedAt = Date.now();
+  const newOrder = { id: placedAt, type: type, symbol: symbol, amount: type === "LIMIT_BUY" ? amount : 0, trigger: trigger, date: new Date(placedAt).toLocaleString(), createdAt: placedAt, expiryChoice: expiryChoice };
+  if (expiryChoice !== "GTC") newOrder.expiresAt = placedAt + Number(expiryChoice) * 86400000;
+  state.orders.push(newOrder);
   saveState(); render();
-  alert("Simulated order placed and open. It will be checked on the next sample-market advance (Next Candle).");
+  alert("Simulated order placed and open. It is checked on each live refresh (fresh quote only) or sample-market advance.");
 }
 function cancelOrder(id) {
   const idx = (state.orders || []).findIndex(function (o) { return o.id === id; });
@@ -1512,6 +1798,7 @@ function closeAllStockPositions(symbol) {
   return { proceeds: proceeds, net: net };
 }
 function checkOrders() {
+  expireOrders();
   if (!state.orders || !state.orders.length) return;
   const pending = state.orders.slice();
   pending.forEach(function (order) {
@@ -1560,7 +1847,11 @@ function renderOrders() {
     else state.orders.forEach(function (o) {
       const div = document.createElement("div"); div.className = "order-item";
       div.innerHTML = "<strong>" + escapeHtml(String(o.type).replace("_", " ")) + " " + escapeHtml(o.symbol) + "</strong> · Trigger " + o.trigger +
-        (o.type === "LIMIT_BUY" ? " · Amount " + money(o.amount) + " (reserved)" : " · Closes stock positions") + "<br><span class=\"notice\">" + escapeHtml(o.date) + " · " + (dataMode === "live" ? (liveQuotes[o.symbol] ? "Live price now " + fmtPrice(o.symbol, liveQuotes[o.symbol].price) : "Live price unavailable") : "Sample price now " + fmtPrice(o.symbol, markPrice(o.symbol))) + "</span>";
+        (o.type === "LIMIT_BUY" ? " · Amount " + money(o.amount) + " + fee " + money((Number(o.amount)||0)*FEE_RATE) + " (reserved)" : " · Closes stock positions") +
+        "<br><span class=\"notice\">" + ageDaysText(orderCreatedMs(o)) + " · " +
+        (Number.isFinite(Number(o.expiresAt)) ? "expires " + new Date(Number(o.expiresAt)).toLocaleDateString() :
+          (o.expiryChoice === "GTC" ? "GTC (no expiration)" : "legacy order — grandfathered GTC, will not auto-expire")) +
+        "<br>" + escapeHtml(o.date) + " · " + (dataMode === "live" ? (liveQuotes[o.symbol] ? "Live price now " + fmtPrice(o.symbol, liveQuotes[o.symbol].price) : "Live price unavailable") : "Sample price now " + fmtPrice(o.symbol, markPrice(o.symbol))) + "</span>";
       const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Cancel (simulated)"; btn.onclick = function () { cancelOrder(o.id); };
       div.appendChild(btn); openEl.appendChild(div);
     });
@@ -1582,7 +1873,7 @@ function renderOrders() {
 
 /* --- AI Assistant: transparent, rule-based scoring (not AI-generated) --- */
 function candleSource(symbol) {
-  return (dataMode === "live" && liveCandles[symbol] && liveCandles[symbol].length) ? "live" : "sample";
+  return (dataMode === "live" && !forceSimulatedScan && liveCandles[symbol] && liveCandles[symbol].length) ? "live" : "sample";
 }
 function aiAnalysis(symbol, tf) {
   const cs = scanCandles(symbol, tf);
@@ -1611,10 +1902,12 @@ function aiAnalysis(symbol, tf) {
   const recentHigh = Math.max.apply(null, cs.slice(-10).map(function (c) { return c.high; }));
   const components = [];
   components.push({ name: "Trend vs SMA 10", score: last > ma10 ? 1 : (last < ma10 ? -1 : 0), text: last > ma10 ? "Price is above its 10-period average (bullish tilt)." : (last < ma10 ? "Price is below its 10-period average (bearish tilt)." : "Price equals its 10-period average — no trend tilt, scored neutral.") });
-  components.push({ name: "Momentum (RSI)", score: !hasRsi ? 0 : (rsi > 55 ? 1 : (rsi < 45 ? -1 : 0)), text: !hasRsi ? "Not enough sample candles for RSI (need 15+) — scored neutral." : "RSI " + rsi.toFixed(1) + (rsi > 70 ? " — overbought zone, a reversal is a risk." : (rsi < 30 ? " — oversold zone, a bounce is possible but not guaranteed." : " — in the middle zone, no strong momentum signal.")) });
+  components.push({ name: "Momentum (RSI)", score: !hasRsi ? 0 : (rsi > 55 ? 1 : (rsi < 45 ? -1 : 0)), text: !hasRsi ? "Not enough candles for RSI (need 15+) — scored neutral." : "RSI " + rsi.toFixed(1) + (rsi > 70 ? " — overbought zone, a reversal is a risk." : (rsi < 30 ? " — oversold zone, a bounce is possible but not guaranteed." : " — in the middle zone, no strong momentum signal.")) });
   components.push({ name: "MACD", score: !hasMacd ? 0 : (macd > 0 ? 1 : (macd < 0 ? -1 : 0)), text: !hasMacd ? "Not enough candles for MACD (need 26+) — scored neutral." : "MACD is " + (macd > 0 ? "positive" : (macd < 0 ? "negative" : "zero — scored neutral")) + "." });
-  components.push({ name: "Bollinger position", score: !boll ? 0 : (last > boll.upper ? -1 : (last < boll.lower ? 1 : 0)), text: !boll ? "Not enough sample candles for Bollinger Bands (need 20+) — scored neutral." : (last > boll.upper ? "Sample price is above the upper band — stretched, pullback risk is higher." : (last < boll.lower ? "Sample price is below the lower band — stretched to the downside." : "Sample price is inside the bands — no band-extreme signal.")) });
-  components.push({ name: "Volume", score: avgVol > 0 ? (lastVol > avgVol ? 1 : (lastVol < avgVol ? -1 : 0)) : 0, text: "Latest sample volume " + lastVol.toLocaleString() + " vs average " + Math.round(avgVol).toLocaleString() + ". Volume here is randomly generated sample data, not real traded volume." });
+  components.push({ name: "Bollinger position", score: !boll ? 0 : (last > boll.upper ? -1 : (last < boll.lower ? 1 : 0)), text: !boll ? "Not enough candles for Bollinger Bands (need 20+) — scored neutral." : (last > boll.upper ? "Price is above the upper band — stretched, pullback risk is higher." : (last < boll.lower ? "Price is below the lower band — stretched to the downside." : "Price is inside the bands — no band-extreme signal.")) });
+  components.push({ name: "Volume", score: avgVol > 0 ? (lastVol > avgVol ? 1 : (lastVol < avgVol ? -1 : 0)) : 0, text: candleSource(symbol) === "live"
+      ? (avgVol > 0 ? "Latest live candle volume " + volumeText(lastVol) + " vs average " + volumeText(Math.round(avgVol)) + " (Worker candles)." : "No volume reported in these live candles — scored neutral.")
+      : "Latest sample volume " + lastVol.toLocaleString() + " vs average " + Math.round(avgVol).toLocaleString() + ". Volume here is randomly generated sample data, not real traded volume." });
   const total = components.reduce(function (a, c) { return a + c.score; }, 0);
   const signal = total >= 3 ? "BUY" : (total <= -3 ? "SELL" : "HOLD");
   const confidence = Math.round(Math.abs(total) / 5 * 100);
@@ -1622,9 +1915,16 @@ function aiAnalysis(symbol, tf) {
   const riskLevel = volatility > 3 || (rsi !== null && (rsi > 70 || rsi < 30)) ? "High" : (volatility > 1.5 ? "Medium" : "Low");
   return { symbol: symbol, tf: tf, source: candleSource(symbol), last: last, change: change, ma10: ma10, ema20: ema20, rsi: rsi, macd: macd, boll: boll, volatility: volatility, recentLow: recentLow, recentHigh: recentHigh, components: components, total: total, signal: signal, confidence: confidence, trendStrength: trendStrength, riskLevel: riskLevel };
 }
-function renderAiAssistant() {
+async function renderAiAssistant() {
   const symbol = document.getElementById("aiAsset").value;
   const tf = document.getElementById("aiTimeframe").value;
+  if (dataMode === "live" && !hasLiveCandles(symbol)) {
+    try { liveCandles[symbol] = await fetchCandlesCached(symbol, tf); } catch (err) {
+      document.getElementById("aiDashboard").innerHTML = '<p class="notice">Live candles for ' + escapeHtml(symbol) +
+        ' could not be fetched (' + escapeHtml(err.message) + '). Sample candles are not substituted in Live mode — refresh live data, or switch to Simulated for labeled sample analysis.</p>';
+      return null;
+    }
+  }
   const a = aiAnalysis(symbol, tf);
   lastRuleBasedAnalysis = { at: Date.now(), analysis: a };
   const el = document.getElementById("aiDashboard");
@@ -1639,18 +1939,18 @@ function renderAiAssistant() {
     "<div class=\"card\"><div class=\"label\">CHANGE (last candle)</div><strong>" + a.change.toFixed(2) + "%</strong></div>" +
     "<div class=\"card\"><div class=\"label\">TREND STRENGTH</div><strong>" + a.trendStrength + "</strong></div>" +
     "<div class=\"card\"><div class=\"label\">RISK LEVEL</div><strong>" + a.riskLevel + "</strong></div>" +
-    "<div class=\"card\"><div class=\"label\">VOLATILITY (sample)</div><strong>" + a.volatility.toFixed(2) + "%</strong></div>" +
+    "<div class=\"card\"><div class=\"label\">VOLATILITY</div><strong>" + a.volatility.toFixed(2) + "%</strong></div>" +
     "<div class=\"card\"><div class=\"label\">CONFIDENCE (rule count)</div><strong>" + a.confidence + "%</strong></div>" +
     "</div>" +
-    "<h2>Market Trend Analysis</h2><p class=\"notice\">Sample price " + fmtPrice(symbol, a.last) + " vs SMA 10 " + fmtPrice(symbol, a.ma10) + " and EMA 20 " + fmtPrice(symbol, a.ema20) + ". Trend strength is " + a.trendStrength.toLowerCase() + " on this " + tf + " illustrative aggregation. A trend in sample data does not predict the next candle.</p>" +
+    "<h2>Market Trend Analysis</h2><p class=\"notice\">Last price " + fmtPrice(symbol, a.last) + " vs SMA 10 " + fmtPrice(symbol, a.ma10) + " and EMA 20 " + fmtPrice(symbol, a.ema20) + ". Trend strength is " + a.trendStrength.toLowerCase() + " on this " + tf + " illustrative aggregation. A past trend does not predict the next candle.</p>" +
     "<h2>Technical Indicator Analysis</h2>" +
     a.components.map(function (c) { return "<div class=\"trade\"><strong>" + c.name + " (" + (c.score > 0 ? "+" : "") + c.score + ")</strong><p class=\"notice\">" + c.text + "</p></div>"; }).join("") +
-    "<h2>Trading Opportunity Explanation</h2><p class=\"notice\">" + (a.signal === "BUY" ? "The rules lean bullish in this sample: more indicators score positive than negative. That is an educational observation, not a recommendation to buy." : (a.signal === "SELL" ? "The rules lean bearish in this sample: more indicators score negative than positive. That is an educational observation, not a recommendation to sell." : "The rules are mixed or neutral in this sample, so the assistant's output is HOLD — waiting is a valid simulated decision.")) + "</p>" +
-    "<h2>Bullish Scenario (educational, not a forecast)</h2><p class=\"notice\">If the sample price were to rise above the recent sample high of " + fmtPrice(symbol, a.recentHigh) + ", the trend component would strengthen. This scenario would still be sample data, and it could fail at any point.</p>" +
-    "<h2>Bearish Scenario (educational, not a forecast)</h2><p class=\"notice\">If the sample price were to fall below the recent sample low of " + fmtPrice(symbol, a.recentLow) + ", the trend component would weaken further. A falling sample price can keep falling, even from an oversold reading.</p>" +
-    "<h2>Risk Assessment</h2><p class=\"notice\">Risk level: " + a.riskLevel + ". Sample volatility is " + a.volatility.toFixed(2) + "%. " + (a.rsi !== null && a.rsi > 70 ? "RSI is in the overbought zone — chasing a rise here carries higher reversal risk. " : "") + (a.rsi !== null && a.rsi < 30 ? "RSI is in the oversold zone — a falling sample can still fall further. " : "") + "Signals in this app never promise profits, and a simulated win does not predict a real win.</p>" +
-    "<h2>Trading Strategy Suggestion (simulated only)</h2><p class=\"notice\">One disciplined simulated approach: risk no more than about 1% of equity per idea (about " + suggestedRisk + " at current equity), size the position with the Risk calculator, set a stop below the recent sample low for a long idea (" + fmtPrice(symbol, a.recentLow) + ") or above the recent sample high for a short idea, and respect your saved daily loss limit (" + settings.dailyLossPct + "%). Test the idea with a paper order first — market, limit, stop-loss, or take-profit — and review it in the Journal.</p>" +
-    "<p class=\"notice\">Engine: rule-based scoring of " + (a.source === "live" ? "live candles fetched via the Worker" : "sample candles (no live candles fetched for this symbol)") + ". No AI service is connected in this fallback, no broker was contacted, and sample candles are never presented as live data.</p>";
+    "<h2>Trading Opportunity Explanation</h2><p class=\"notice\">" + (a.signal === "BUY" ? "The rules lean bullish in these candles: more indicators score positive than negative. That is an educational observation, not a recommendation to buy." : (a.signal === "SELL" ? "The rules lean bearish in these candles: more indicators score negative than positive. That is an educational observation, not a recommendation to sell." : "The rules are mixed or neutral in these candles, so the assistant's output is HOLD — waiting is a valid simulated decision.")) + "</p>" +
+    "<h2>Bullish Scenario (educational, not a forecast)</h2><p class=\"notice\">If price were to rise above the recent high of " + fmtPrice(symbol, a.recentHigh) + ", the trend component would strengthen. This is a scenario, not a forecast, and it could fail at any point.</p>" +
+    "<h2>Bearish Scenario (educational, not a forecast)</h2><p class=\"notice\">If price were to fall below the recent low of " + fmtPrice(symbol, a.recentLow) + ", the trend component would weaken further. A falling price can keep falling, even from an oversold reading.</p>" +
+    "<h2>Risk Assessment</h2><p class=\"notice\">Risk level: " + a.riskLevel + ". Volatility over these candles is " + a.volatility.toFixed(2) + "%. " + (a.rsi !== null && a.rsi > 70 ? "RSI is in the overbought zone — chasing a rise here carries higher reversal risk. " : "") + (a.rsi !== null && a.rsi < 30 ? "RSI is in the oversold zone — a falling price can still fall further. " : "") + "Signals in this app never promise profits, and a simulated win does not predict a real win.</p>" +
+    "<h2>Trading Strategy Suggestion (simulated only)</h2><p class=\"notice\">One disciplined simulated approach: risk no more than about 1% of equity per idea (about " + suggestedRisk + " at current equity), size the position with the Risk calculator, set a stop below the recent low for a long idea (" + fmtPrice(symbol, a.recentLow) + ") or above the recent high for a short idea, and respect your saved daily loss limit (" + settings.dailyLossPct + "%). Test the idea with a paper order first — market, limit, stop-loss, or take-profit — and review it in the Journal.</p>" +
+    "<p class=\"notice\">Engine: rule-based scoring of " + (a.source === "live" ? "live candles fetched via the Worker" : "labeled sample candles (Simulated mode)") + ". No AI service is connected in this fallback, no broker was contacted, and sample candles are never presented as live data.</p>";
 }
 
 
@@ -1720,7 +2020,15 @@ async function fetchLiveQuoteDirect(symbol) {
   let timestamp = Number(data.timestamp !== undefined ? data.timestamp : data.t) || Date.now();
   if (timestamp > 0 && timestamp < 100000000000) timestamp *= 1000;
   const change = data.change !== undefined ? data.change : (data.dp !== undefined ? data.dp : data.d);
-  return { price: Number(rawPrice), change: Number(change) || 0, volume: Number(data.volume) || 0, timestamp: timestamp, source: data.source || "Cloudflare Worker / Finnhub" };
+  const quote = { price: Number(rawPrice), change: Number(change) || 0,
+    volume: Number(data.volume) > 0 ? Number(data.volume) : null,
+    timestamp: timestamp, source: data.source || "Cloudflare Worker / Finnhub" };
+  // 9B.1: optional additive Worker fields. Current production responses
+  // without them work unchanged. fetchedAt is diagnostic only — freshness
+  // is always judged on timestamp, so an old quote is never marked fresh.
+  if (Number.isFinite(Number(data.fetchedAt)) && Number(data.fetchedAt) > 0) quote.fetchedAt = Number(data.fetchedAt) < 100000000000 ? Number(data.fetchedAt) * 1000 : Number(data.fetchedAt);
+  if (typeof data.marketOpen === "boolean") quote.marketOpen = data.marketOpen;
+  return quote;
 }
 async function fetchLiveCandlesDirect(symbol, tf) {
   const proxy = getProxyUrl();
@@ -1750,7 +2058,13 @@ function getTradingPrice(symbol) {
   if (dataMode !== "live") return { price: markPrice(symbol), source: "simulated", fresh: true };
   const quote = liveQuotes[symbol];
   if (!quote) return { price: null, source: "live", fresh: false, reason: "No live quote for " + symbol + " has been fetched yet." };
-  if (!quoteIsFresh(quote)) return { price: null, source: "live", fresh: false, reason: "Live quote for " + symbol + " is stale (older than 60 seconds, at " + new Date(quote.timestamp).toLocaleTimeString() + "). Refresh live data before trading." };
+  if (!quoteIsFresh(quote)) {
+    const st = quoteStatus(symbol, quote);
+    return { price: null, source: "live", fresh: false, status: st,
+      reason: st === "market-closed"
+        ? symbol + " market is closed (regular hours); the last live quote (" + new Date(quote.timestamp).toLocaleTimeString() + ") is not fresh, so no paper trade is placed on it."
+        : "Live quote for " + symbol + " is stale (older than 60 seconds, at " + new Date(quote.timestamp).toLocaleTimeString() + "). Refresh live data before trading." };
+  }
   return { price: quote.price, source: quote.source || "live", fresh: true, timestamp: quote.timestamp };
 }
 function updateDataStatus() {
@@ -1763,6 +2077,8 @@ function updateDataStatus() {
   const homeNoticeEl = document.getElementById("homeDataNotice");
   const portfolioNoticeEl = document.getElementById("portfolioDataNotice");
   if (proxyEl && document.activeElement !== proxyEl) proxyEl.value = getProxyUrl();
+  const switchBtn = document.getElementById("switchLiveBtn");
+  if (switchBtn) switchBtn.style.display = dataMode === "live" ? "none" : "";
   const freshCount = Object.keys(liveQuotes).filter(function (sym) { return quoteIsFresh(liveQuotes[sym]); }).length;
   const errorSymbols = Object.keys(liveQuoteErrors);
   const errorNote = errorSymbols.length ? " Unavailable: " + errorSymbols.map(function (sym) { return sym + " (" + liveQuoteErrors[sym] + ")"; }).join("; ") + "." : "";
@@ -1942,9 +2258,10 @@ async function onChartAssetChange() {
   drawChart();
 }
 function scanCandles(symbol, tf) {
-  if (dataMode === "live" && liveCandles[symbol] && liveCandles[symbol].length) return liveCandles[symbol];
+  if (dataMode === "live" && !forceSimulatedScan && liveCandles[symbol] && liveCandles[symbol].length) return liveCandles[symbol];
   return timeframeCandles(symbol, tf);
 }
+function hasLiveCandles(symbol) { return !!(liveCandles[symbol] && liveCandles[symbol].length); }
 function runSimulatedScan() {
   forceSimulatedScan = true;
   scanMarket();
@@ -2006,7 +2323,7 @@ function validateImportedAccount(parsed) {
     positions: (Array.isArray(raw.positions) ? raw.positions : []).map(function (pos) {
       if (!pos || typeof pos !== "object") return null;
       const clean = { kind: pos.kind === "option" ? "option" : "stock", symbol: String(pos.symbol || ""), cost: Number(pos.cost) || 0, entryFee: Number(pos.entryFee) || 0 };
-      if (clean.kind === "option") { clean.optionType = pos.optionType; clean.strike = Number(pos.strike) || 0; clean.expiryDays = Number(pos.expiryDays) || 7; clean.premiumEntry = Number(pos.premiumEntry) || 0; clean.contracts = Number(pos.contracts) || 0; }
+      if (clean.kind === "option") { clean.optionType = pos.optionType; clean.strike = Number(pos.strike) || 0; clean.expiryDays = Number(pos.expiryDays) || 7; clean.premiumEntry = Number(pos.premiumEntry) || 0; clean.contracts = Number(pos.contracts) || 0; if (Number.isFinite(Number(pos.expiryAt)) && Number(pos.expiryAt) > 0) clean.expiryAt = Number(pos.expiryAt); }
       else { clean.qty = Number(pos.qty) || 0; clean.entry = Number(pos.entry) || 0; }
       if (pos.id !== undefined) clean.id = pos.id;
       return (clean.symbol && categories[clean.symbol]) ? clean : null;
@@ -2021,14 +2338,18 @@ function validateImportedAccount(parsed) {
     }).filter(Boolean),
     equityHistory: (Array.isArray(raw.equityHistory) ? raw.equityHistory : []).map(function (pt) {
       if (!pt || !Number.isFinite(Number(pt.equity))) return null;
-      return { t: Number(pt.t) || Date.now(), equity: Number(pt.equity) };
+      const snap = { t: Number(pt.t) || Date.now(), equity: Number(pt.equity) }; if (pt.mode === "live" || pt.mode === "simulated") snap.mode = pt.mode; return snap;
     }).filter(Boolean),
     orders: (Array.isArray(raw.orders) ? raw.orders : []).map(function (o) {
       if (!o || typeof o !== "object" || !categories[String(o.symbol || "")]) return null;
       if (["LIMIT_BUY","LIMIT_SELL","STOP_LOSS","TAKE_PROFIT"].indexOf(o.type) < 0) return null;
       const trigger = Number(o.trigger);
       if (!Number.isFinite(trigger) || trigger <= 0) return null;
-      return { id: o.id !== undefined ? o.id : Date.now(), type: o.type, symbol: String(o.symbol), amount: o.type === "LIMIT_BUY" ? (Number(o.amount) || 0) : 0, trigger: trigger, date: String(o.date || "") };
+      const ord = { id: o.id !== undefined ? o.id : Date.now(), type: o.type, symbol: String(o.symbol), amount: o.type === "LIMIT_BUY" ? (Number(o.amount) || 0) : 0, trigger: trigger, date: String(o.date || "") };
+      if (Number.isFinite(Number(o.createdAt)) && Number(o.createdAt) > 0) ord.createdAt = Number(o.createdAt);
+      if (Number.isFinite(Number(o.expiresAt)) && Number(o.expiresAt) > 0) ord.expiresAt = Number(o.expiresAt);
+      if (["GTC","7","30"].indexOf(String(o.expiryChoice)) >= 0) ord.expiryChoice = String(o.expiryChoice);
+      return ord;
     }).filter(Boolean),
     orderHistory: (Array.isArray(raw.orderHistory) ? raw.orderHistory : []).map(function (o) {
       if (!o || typeof o !== "object") return null;
@@ -2161,6 +2482,7 @@ function showPage(id, button) {
   if (id === "home") drawChart();
   if (id === "portfolio") drawPortfolioChart();
   if (id === "scanner" && typeof onScannerTabOpen === "function") onScannerTabOpen();
+  if (id === "calculator") updateTradeAvailability(); // Risk Calculator re-reads current equity
 }
 function activeChartCandles(symbol) {
   return dataMode === "live" ? (liveCandles[symbol] || []) : timeframeCandles(symbol, chartTimeframe);
@@ -2282,7 +2604,7 @@ function drawChart() {
         document.getElementById("candleInfo").textContent =
           symbol + (dataMode === "live" ? " live candle" : " sample candle") + " — Open " + c.open.toFixed(4) + " · High " + c.high.toFixed(4) +
           " · Low " + c.low.toFixed(4) + " · Close " + c.close.toFixed(4) + " · " + (candlePct >= 0 ? "+" : "") + candlePct.toFixed(2) + "%" +
-          " · Vol " + (c.volume || 0).toLocaleString() + (dataMode === "live" ? ". Live data via Worker." : ". Sample data only.");
+          " · Vol " + volumeText(c.volume) + (dataMode === "live" ? ". Live data via Worker." : ". Sample data only.");
       }
     }
     drag = null;
@@ -2307,7 +2629,7 @@ function drawChart() {
 /* ================= PHASE 8: STABILITY, WATCHLIST, ALERTS, ANALYTICS, BACKUP ================= */
 /* Bounded additions on top of the existing app. Paper trading only. Live data
    still comes only from the existing Cloudflare Worker; sample data is never
-   substituted for failed live data, and options premiums stay labelled
+   substituted for failed live data, and options premiums stay labeled
    simulated. New state fields (watchlist/alerts/alertHistory) live inside the
    same rixo_ai_trading_pro_v1 object and default safely for old saves. */
 const SUPPORTED_SYMBOLS = {
@@ -2319,7 +2641,7 @@ const SUPPORTED_SYMBOLS = {
   EURUSD: { category: "forex", label: "EUR/USD · Forex" }
 };
 // Sample seed prices for watchlist-only symbols (simulated scan data only,
-// always labelled sample; live quotes/candles come from the Worker).
+// always labeled sample; live quotes/candles come from the Worker).
 // SPY is a core asset (initialPrices) since Dec 14, 2026 — chartable/tradeable.
 const SAMPLE_SEED_PRICES = { QQQ: 520, DIA: 440, IWM: 230, GLD: 250 };
 const BACKUP_KEY = "rixo_ai_trading_pro_backup_v1";
@@ -2373,13 +2695,14 @@ function renderProviderStatus() {
   // dashboard (#providerStatus kept). All existing callers land here.
   renderHealthDashboard();
 }
-function freshnessLabel(quote) {
+function freshnessLabel(quote, symbol) {
   const ageMs = Date.now() - quote.timestamp;
   const ageSec = Math.max(0, Math.round(ageMs / 1000));
-  const ageText = ageSec < 90 ? ageSec + "s ago" : Math.round(ageSec / 60) + "m ago";
-  return ageMs <= 60000
-    ? '<span class="fresh">fresh · ' + ageText + '</span>'
-    : '<span class="stale">stale · ' + ageText + '</span>';
+  const ageText = ageSec < 90 ? ageSec + "s ago" : ageSec < 5400 ? Math.round(ageSec / 60) + "m ago" : (ageSec / 3600).toFixed(1) + "h ago";
+  const st = symbol ? quoteStatus(symbol, quote) : (ageMs <= 60000 ? "fresh" : "stale");
+  if (st === "fresh") return '<span class="fresh">fresh · ' + ageText + '</span>';
+  if (st === "market-closed") return '<span class="market-closed">market closed · last quote ' + ageText + '</span>';
+  return '<span class="stale">stale · ' + ageText + '</span>';
 }
 
 /* --- Provider-aware fetch wrappers (originals renamed *Direct) --- */
@@ -2599,11 +2922,12 @@ function renderHealthDashboard() {
   if (rateEl) {
     const rl = worker.rateLimit;
     const num = function (v) { return Number.isFinite(Number(v)) && v !== null && v !== undefined ? Number(v) : null; };
-    if (rl && (num(rl.quotePerMinute) !== null || num(rl.candlesPerMinute) !== null || num(rl.healthPerMinute) !== null)) {
+    if (rl && (num(rl.quotePerMinute) !== null || num(rl.candlesPerMinute) !== null || num(rl.healthPerMinute) !== null || num(rl.aiPerMinute) !== null)) {
       const parts = [];
       if (num(rl.quotePerMinute) !== null) parts.push("quotes " + num(rl.quotePerMinute) + "/min");
       if (num(rl.candlesPerMinute) !== null) parts.push("candles " + num(rl.candlesPerMinute) + "/min");
       if (num(rl.healthPerMinute) !== null) parts.push("health " + num(rl.healthPerMinute) + "/min");
+      if (num(rl.aiPerMinute) !== null) parts.push("AI " + num(rl.aiPerMinute) + "/min");
       rateEl.textContent = "Worker rate limits (reported by /health, per IP): " + parts.join(" · ") +
         ". Live usage counts are not provided by the backend, so none are shown.";
     } else if (worker.state === "connected") {
@@ -2622,7 +2946,7 @@ function renderHealthDashboard() {
       quotesEl.innerHTML = '<div class="health-row"><span>No live quotes fetched yet this session.</span>' +
         '<span class="health-meta">sample prices are never shown as live</span></div>';
     } else {
-      let fresh = 0, stale = 0, unavailable = 0;
+      let fresh = 0, stale = 0, unavailable = 0, closed = 0;
       const rows = symbols.sort().map(function (symbol) {
         const quote = liveQuotes[symbol];
         if (!quote) {
@@ -2630,13 +2954,14 @@ function renderHealthDashboard() {
           return '<div class="health-row"><span>' + healthDot("health-err") + "<strong>" + escapeHtml(symbol) + "</strong> unavailable</span>" +
             '<span class="health-meta">' + escapeHtml(liveQuoteErrors[symbol] || "fetch failed") + "</span></div>";
         }
-        if (quoteIsFresh(quote)) fresh++; else stale++;
-        return '<div class="health-row"><span>' + healthDot(quoteIsFresh(quote) ? "health-ok" : "health-err") +
-          "<strong>" + escapeHtml(symbol) + "</strong> " + escapeHtml(quote.price) + "</span>" +
-          '<span class="health-meta">' + escapeHtml(quote.source || "Worker") + " · " + freshnessLabel(quote) + "</span></div>";
+        const qst = quoteStatus(symbol, quote);
+        if (qst === "fresh") fresh++; else if (qst === "market-closed") closed++; else stale++;
+        return '<div class="health-row"><span>' + healthDot(qst === "fresh" ? "health-ok" : qst === "market-closed" ? "health-unknown" : "health-err") +
+          "<strong>" + escapeHtml(symbol) + "</strong> " + escapeHtml(fmtPrice(symbol, quote.price)) + "</span>" +
+          '<span class="health-meta">' + escapeHtml(quote.source || "Worker") + " · " + freshnessLabel(quote, symbol) + "</span></div>";
       }).join("");
       quotesEl.innerHTML = rows +
-        '<div class="health-row"><span>' + fresh + " fresh · " + stale + " stale · " + unavailable + " unavailable</span>" +
+        '<div class="health-row"><span>' + fresh + " fresh · " + closed + " market closed · " + stale + " stale · " + unavailable + " unavailable</span>" +
         '<span class="health-meta">60s freshness window' +
         (dataMode !== "live" ? "<br>last fetched quotes; app is in simulated mode" : "") + "</span></div>";
     }
@@ -2849,7 +3174,7 @@ function addAlert(symbol, type, price) {
   if (!Array.isArray(state.alerts)) state.alerts = [];
   const alert = { id: Date.now() + Math.floor(Math.random() * 1000), symbol: symbol, type: type,
     price: type === "signal" ? null : Number(price),
-    lastSignal: type === "signal" ? aiAnalysis(symbol, "1m").signal : null, // 1m = full candle set so MACD/Bollinger can vote
+    lastSignal: type === "signal" && !(dataMode === "live" && !hasLiveCandles(symbol)) ? aiAnalysis(symbol, "1m").signal : null, // 1m = full candle set so MACD/Bollinger can vote
     createdAt: new Date().toLocaleString() };
   state.alerts.push(alert);
   saveState(); renderAlerts();
@@ -2892,6 +3217,7 @@ function checkAlerts() {
   const remaining = [];
   state.alerts.forEach(function (alert) {
     if (alert.type === "signal") {
+      if (dataMode === "live" && !hasLiveCandles(alert.symbol)) { remaining.push(alert); return; }
       const signal = aiAnalysis(alert.symbol, "1m").signal;
       if (alert.lastSignal && signal !== alert.lastSignal) {
         fireAlert(alert.symbol, alert.symbol + " rule-based signal changed " + alert.lastSignal + " → " + signal + " (" + (dataMode === "live" ? "live candles" : "sample data") + "). Rule-based only, not a prediction.");
@@ -2945,6 +3271,11 @@ function renderAlerts() {
 /* --- Explainable signal breakdown --- */
 function renderSignalBreakdown(symbol) {
   const tf = document.getElementById("scannerTimeframe") ? document.getElementById("scannerTimeframe").value : "1h";
+  const el0 = document.getElementById("signalBreakdown");
+  if (dataMode === "live" && !hasLiveCandles(symbol)) {
+    if (el0) el0.innerHTML = '<div class="card"><p class="notice">No live candles for ' + escapeHtml(symbol) + ' yet — run the live scan first. Sample candles are not substituted in Live mode.</p></div>';
+    return null;
+  }
   const a = aiAnalysis(symbol, tf);
   const el = document.getElementById("signalBreakdown");
   if (!el) return a;
@@ -3036,7 +3367,7 @@ function recordLiveEquitySnapshot() {
   if (now - lastLiveSnapshotAt < LIVE_SNAPSHOT_THROTTLE_MS) return false;
   lastLiveSnapshotAt = now;
   const eq = portfolio().equity;
-  state.equityHistory.push({ t: now, equity: eq });
+  state.equityHistory.push({ t: now, equity: eq, mode: "live" });
   if (state.equityHistory.length > 500) state.equityHistory.splice(0, state.equityHistory.length - 500);
   saveState();
   return true;
@@ -3118,6 +3449,7 @@ function renderBackupStatus() {
       money(Number(backup.account.cash) || 0) + ", " + (backup.account.positions || []).length + " position(s), " +
       (backup.account.history || []).length + " closed trade(s)."
     : "No automatic restore point saved yet. One is saved automatically before any import or reset.";
+  const rb = document.getElementById("restoreBtn"); if (rb) rb.disabled = !backup;
 }
 function restoreFromBackup() {
   const backup = readRestorePoint();
@@ -3153,8 +3485,8 @@ function previewImport(text) {
    no automatic trading. Every number comes from actual account state
    (equity snapshots, closed-trade history, open positions) or candles
    actually available to the app (Worker live candles in live mode, clearly
-   labelled sample candles in simulated mode). Missing/stale/sample data is
-   labelled, never fabricated. Pure calc functions are separated from DOM
+   labeled sample candles in simulated mode). Missing/stale/sample data is
+   labeled, never fabricated. Pure calc functions are separated from DOM
    rendering so they can be unit-tested with known scenarios. */
 
 function intelRow(label, value, meta) {
@@ -3197,11 +3529,11 @@ function calcDrawdown(points) {
     peakAll: peakAll.equity, lastEquity: last.equity };
 }
 // Period performance from snapshots: baseline = last snapshot at/before the
-// period start; if none, earliest snapshot inside the period (labelled
+// period start; if none, earliest snapshot inside the period (labeled
 // partial). No snapshots in range = insufficient, never invented.
 function calcPeriodPerformance(points, periodMs, now) {
   const pts = (points || []).filter(function (p) { return p && Number.isFinite(Number(p.equity)) && Number.isFinite(Number(p.t)); })
-    .map(function (p) { return { t: Number(p.t), equity: Number(p.equity) }; })
+    .map(function (p) { return { t: Number(p.t), equity: Number(p.equity), mode: p.mode || null }; })
     .sort(function (a, b) { return a.t - b.t; });
   if (pts.length < 2) return { ok: false, reason: "Not enough equity snapshots (have " + pts.length + ", need 2+)." };
   const start = now - periodMs;
@@ -3211,9 +3543,33 @@ function calcPeriodPerformance(points, periodMs, now) {
   const last = pts[pts.length - 1];
   if (last.t <= baseline.t) return { ok: false, reason: "No snapshot newer than the period baseline yet." };
   const change = last.equity - baseline.equity;
+  // 9B.1: separate revaluation from performance, honestly. Snapshots made
+  // before 9B.1 did not record Live/Simulated mode, so a sample->live jump
+  // cannot be proven from old data — a recorded mode change, or a single
+  // between-snapshot jump of 15%+ (and $20+), is flagged as likely
+  // revaluation, never silently presented as pure performance. Comparable
+  // change = from the first snapshot after the last such break to the last.
+  const span = pts.filter(function (x) { return x.t >= baseline.t && x.t <= last.t; });
+  let breakAt = -1, modeChange = false, bigJump = null;
+  for (let i = 1; i < span.length; i++) {
+    const a = span[i - 1], b = span[i];
+    if (a.mode && b.mode && a.mode !== b.mode) { breakAt = i; modeChange = true; }
+    const jump = b.equity - a.equity;
+    if (Math.abs(jump) >= 20 && a.equity > 0 && Math.abs(jump) / a.equity >= 0.15) {
+      breakAt = i; bigJump = jump;
+    }
+  }
+  const unknownMode = span.some(function (x) { return !x.mode; });
+  let comparable = null;
+  if (breakAt > 0 && breakAt < span.length - 1) {
+    comparable = { change: last.equity - span[breakAt].equity,
+      changePct: span[breakAt].equity > 0 ? (last.equity - span[breakAt].equity) / span[breakAt].equity * 100 : 0,
+      fromT: span[breakAt].t, snapshots: span.length - breakAt };
+  }
   return { ok: true, partial: partial, baselineEquity: baseline.equity, lastEquity: last.equity,
     change: change, changePct: baseline.equity > 0 ? change / baseline.equity * 100 : 0,
-    fromT: baseline.t, toT: last.t,
+    fromT: baseline.t, toT: last.t, modeChange: modeChange, bigJump: bigJump,
+    unknownMode: unknownMode, hasBreak: breakAt > 0, comparable: comparable,
     inPeriod: pts.filter(function (p) { return p.t > start; }).length };
 }
 // Exposure/concentration from open positions valued by the app.
@@ -3348,7 +3704,7 @@ function calcCoaching(history) {
 
 /* --- 9E pure calculations --- */
 function closesOf(candles) { return (candles || []).map(function (c) { return Number(c.close); }).filter(Number.isFinite); }
-// Indicator votes: each -1/0/+1 with explanation; unavailable = 0 + labelled.
+// Indicator votes: each -1/0/+1 with explanation; unavailable = 0 + labeled.
 function indicatorVotes(candles) {
   const values = closesOf(candles);
   const votes = [];
@@ -3559,7 +3915,10 @@ function renderRiskIntel() {
   function periodRow(label, p) {
     return p.ok
       ? intelRow(label, signedMoney(p.change) + " (" + signedPct(p.changePct) + ")",
-          money(p.baselineEquity) + " → " + money(p.lastEquity) + (p.partial ? " · partial period: no snapshot from before the period start, using earliest snapshot" : "") + " · " + p.inPeriod + " snapshot(s) inside period")
+          money(p.baselineEquity) + " → " + money(p.lastEquity) + (p.partial ? " · partial period: no snapshot from before the period start, using earliest snapshot" : "") + " · " + p.inPeriod + " snapshot(s) inside period" +
+          (p.hasBreak ? " · ⚠ includes likely sample→live revaluation (" + (p.modeChange ? "recorded mode change" : "single jump " + signedMoney(p.bigJump)) + "), not pure performance" +
+            (p.comparable ? " · comparable since that break: " + signedMoney(p.comparable.change) + " (" + signedPct(p.comparable.changePct) + ", " + p.comparable.snapshots + " snapshots)" : " · not enough snapshots after the break for a comparable figure")
+            : (p.unknownMode ? " · older snapshots did not record Live/Simulated mode" : "")))
       : intelRow(label, "insufficient data", p.reason);
   }
   document.getElementById("riPeriods").innerHTML =
@@ -3580,7 +3939,7 @@ function renderRiskIntel() {
   document.getElementById("riExposure").innerHTML = expHtml;
   const streaks = calcStreaks(state.history);
   document.getElementById("riStreaks").innerHTML = streaks.ok
-    ? intelRow("Win rate", streaks.winRate.toFixed(1) + "%", countNoun(streaks.wins, "win", "wins") + " / " + countNoun(streaks.losses, "loss", "losses") + " / " + countNoun(streaks.trades, "closed trade", "closed trades"))
+    ? intelRow("Closed-trade win rate (open positions excluded)", streaks.winRate.toFixed(1) + "%", countNoun(streaks.wins, "win", "wins") + " / " + countNoun(streaks.losses, "loss", "losses") + " / " + countNoun(streaks.trades, "closed trade", "closed trades"))
       + intelRow("Current streak", streakLabel(streaks.currentStreak, streaks.currentType), "Most recent closed trades in a row")
       + intelRow("Longest streaks", streakLabel(streaks.maxWinStreak, "win") + " · " + streakLabel(streaks.maxLossStreak, "loss"), "Longest runs in your recorded history")
       + intelExplain("Win = closed trade with net P/L above $0 after fees. Streaks occur by chance even with a real edge; they describe the past, not the next trade.")
@@ -3775,7 +4134,7 @@ function renderReplayStep() {
     intelRow("Replay · " + replayState.symbol, "candle " + (replayState.index + 1) + " of " + replayState.candles.length,
       replayState.source + (c.time ? " · " + new Date(c.time).toLocaleString() : " · candle time unavailable"))
     + intelRow("OHLC", "O " + Number(c.open).toFixed(4) + " · H " + Number(c.high).toFixed(4) + " · L " + Number(c.low).toFixed(4) + " · C " + Number(c.close).toFixed(4),
-      "Volume " + (Number(c.volume) || 0).toLocaleString())
+      "Volume " + volumeText(c.volume))
     + (conf.ok
       ? intelRow("Rule score at this step", conf.confidence.toFixed(0) + " / 100 · " + conf.direction,
           "From candles up to this step only — future candles are not used. Rule count, not AI, not a prediction.")
@@ -3818,7 +4177,7 @@ render = function () {
    Real AI chat through the user's Cloudflare Worker (POST /api/ai/analyze).
    No API key or secret exists in this frontend, and none is sent: only the
    user's message, recent chat history, and a summary of data actually in
-   the app right now (live / stale / sample / missing labelled, unavailable
+   the app right now (live / stale / sample / missing labeled, unavailable
    values omitted rather than invented). Answers are AI-generated and
    educational, for this paper-trading simulator only.
 
@@ -3841,7 +4200,15 @@ let aiChatMessages = loadAiChat();
 
 function loadAiChat() {
   try {
-    const saved = JSON.parse(localStorage.getItem(AI_CHAT_KEY));
+    const rawChat = localStorage.getItem(AI_CHAT_KEY);
+    let saved = null;
+    try { saved = JSON.parse(rawChat); }
+    catch (e) {
+      // 9B.1: never silently discard an unreadable conversation — keep the
+      // raw text under a backup key so a later save cannot destroy it.
+      if (rawChat) { try { localStorage.setItem(AI_CHAT_KEY + "_unreadable_backup", rawChat); } catch (e2) {} }
+      return [];
+    }
     if (!Array.isArray(saved)) return [];
     return saved.filter(function (m) {
       return m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim();
@@ -3853,7 +4220,17 @@ function loadAiChat() {
 }
 function saveAiChat() {
   aiChatMessages = aiChatMessages.slice(-AI_CHAT_MAX_STORED);
-  try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(aiChatMessages)); } catch (e) {}
+  // 9B.1: the old version swallowed storage errors (quota/private mode)
+  // silently. Verify by reading back and report failure on screen instead.
+  try {
+    const text = JSON.stringify(aiChatMessages);
+    localStorage.setItem(AI_CHAT_KEY, text);
+    if (localStorage.getItem(AI_CHAT_KEY) !== text) throw new Error("read-back mismatch");
+    return true;
+  } catch (e) {
+    setAiChatStatus("This conversation could not be saved on this device (" + (e && e.message ? e.message : "storage unavailable") + "). It is still on screen now, but may not be here next time. Your paper account is separate.", true);
+    return false;
+  }
 }
 function aiTextHtml(text) {
   // Untrusted text (typed by the user, or generated by a model) is escaped
@@ -3874,7 +4251,7 @@ function renderAiChat(scrollToEnd) {
   } else {
     log.innerHTML = aiChatMessages.map(function (m) {
       const who = m.role === "user" ? "YOU"
-        : "RIXO AI BRAIN · AI-GENERATED" + (m.model ? " · " + m.model : "");
+        : "RIXO AI BRAIN · AI-GENERATED" + (m.model ? " · " + shortModelName(m.model) : "");
       return '<div class="ai-msg ai-msg-' + m.role + '"><span class="ai-msg-who">' +
         escapeHtml(who) + "</span>" + aiTextHtml(m.content) + "</div>";
     }).join("");
@@ -3898,7 +4275,9 @@ function renderAiBrainStatus() {
     el.textContent = "AI status: checking your Worker…";
   } else if (worker.state === "connected" && worker.ai === true) {
     el.textContent = "AI status: connected through your Cloudflare Worker" +
-      (worker.aiModel ? " · model " + worker.aiModel : "") +
+      (worker.aiModel ? " · " + shortModelName(worker.aiModel) : "") +
+      (worker.rateLimit && Number.isFinite(Number(worker.rateLimit.aiPerMinute))
+        ? " · AI limit " + Number(worker.rateLimit.aiPerMinute) + " questions/min (reported by your Worker)" : "") +
       ". Answers are AI-generated, educational, and paper-trading only.";
   } else if (worker.state === "connected") {
     // Includes older Workers whose /health has no ai field at all.
@@ -3923,7 +4302,7 @@ function onScannerTabOpen() {
   return null;
 }
 
-/* --- Context: actual app state only, labelled, nothing invented --- */
+/* --- Context: actual app state only, labeled, nothing invented --- */
 function aiNum(value, digits) {
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
@@ -3939,7 +4318,7 @@ function aiQuoteContext(symbol, now) {
           (liveQuoteErrors[symbol] ? " Last fetch error: " + String(liveQuoteErrors[symbol]).slice(0, 160) : "") };
     }
     const ageSeconds = Math.max(0, Math.round((now - quote.timestamp) / 1000));
-    return { symbol: symbol, status: quoteIsFresh(quote) ? "fresh" : "stale",
+    return { symbol: symbol, status: quoteStatus(symbol, quote, now, liveQuoteErrors[symbol]),
       price: aiNum(quote.price, 6), change: aiNum(quote.change, 4),
       source: quote.source || "Cloudflare Worker",
       timestamp: new Date(quote.timestamp).toISOString(), ageSeconds: ageSeconds };
@@ -3953,7 +4332,7 @@ function aiQuoteContext(symbol, now) {
 function aiAnalysisContext(a, at) {
   if (!a) return null;
   return { symbol: a.symbol, timeframe: a.tf, dataSource: a.source,
-    analysedAt: at ? new Date(at).toISOString() : null,
+    analyzedAt: at ? new Date(at).toISOString() : null,
     signal: a.signal, ruleScore: a.total, ruleScoreRange: "-5 to +5",
     confidenceRuleCountPct: a.confidence,
     confidenceNote: "Rule count (|score| / 5), not a probability and not AI.",
@@ -4045,7 +4424,10 @@ function buildAiContext() {
   function period(p) {
     return p.ok ? { change: aiNum(p.change, 2), changePct: aiNum(p.changePct, 2),
         fromEquity: aiNum(p.baselineEquity, 2), toEquity: aiNum(p.lastEquity, 2),
-        partialPeriod: !!p.partial, snapshotsInPeriod: p.inPeriod }
+        partialPeriod: !!p.partial, snapshotsInPeriod: p.inPeriod,
+        includesLikelySampleToLiveRevaluation: !!p.hasBreak,
+        comparableChangeSinceBreak: p.comparable ? aiNum(p.comparable.change, 2) : null,
+        note: p.hasBreak ? "Raw change includes likely sample-to-live revaluation, not pure performance." : null }
       : { available: false, reason: p.reason };
   }
   portfolioContext.last24Hours = period(calcPeriodPerformance(state.equityHistory, 86400000, now));
@@ -4072,8 +4454,11 @@ function buildAiContext() {
   const scannerContext = {};
   try {
     const selEl = document.getElementById("aiAsset"), tfEl = document.getElementById("aiTimeframe");
-    scannerContext.selectedRuleBasedAnalysis = aiAnalysisContext(
-      aiAnalysis(selEl ? selEl.value : "AAPL", tfEl ? tfEl.value : "1h"), now);
+    const selSym = selEl ? selEl.value : "AAPL";
+    if (!(dataMode === "live" && !hasLiveCandles(selSym))) {
+      scannerContext.selectedRuleBasedAnalysis = aiAnalysisContext(
+        aiAnalysis(selSym, tfEl ? tfEl.value : "1h"), now);
+    }
     scannerContext.selectedNote = "Rule-based scoring of candles actually available to the app for the symbol selected in the rule-based assistant, calculated when this message was sent. Not AI, not a prediction.";
   } catch (e) { /* omitted rather than guessed */ }
   if (lastRuleBasedAnalysis) {
@@ -4094,7 +4479,7 @@ function buildAiContext() {
     generatedAt: new Date(now).toISOString(),
     dataNotes: [
       dataMode === "live"
-        ? "Live mode: fresh = quote 60 seconds old or less; stale quotes (for example outside market hours) and missing quotes are labelled and never replaced with sample prices. Quote change is the value reported by the Worker."
+        ? "Live mode: fresh = quote 60 seconds old or less; stale quotes (for example outside market hours) and missing quotes are labeled and never replaced with sample prices. Quote change is the value reported by the Worker."
         : "Simulated mode: every price is sample data generated in the app, not a real market price.",
       "Scanner signals and confidence are transparent rule counts, not AI and not probabilities.",
       "Anything not present in this context is unavailable in the app right now; do not invent it."
@@ -4261,12 +4646,12 @@ try {
 const originalRender=render;
 render=function(){originalRender();updateProPortfolio();};
 function updateProPortfolio(){
- const value=state.positions.reduce((sum,p)=>sum+(p.kind==='option'?optionPremium(p.symbol,p.strike,p.optionType,p.expiryDays)*100*p.contracts:(Number(p.qty)||0)*valuationPrice(p.symbol)),0);
+ const value=state.positions.reduce((sum,p)=>sum+currentValue(p),0);
  const unrealized=value-state.positions.reduce((sum,p)=>sum+(Number(p.cost)||0)+(Number(p.entryFee)||0),0);
  const equity=state.cash+value;
  const el=document.getElementById('pfUnrealized');if(el)el.textContent=money(unrealized);
  const net=document.getElementById('pfNetReturn');if(net)net.textContent=((equity/STARTING_CASH-1)*100).toFixed(2)+'%';
- const allocations={};state.positions.forEach(p=>{const category=p.kind==='option'?'Options':(categories[p.symbol]||'other');allocations[category]=(allocations[category]||0)+(p.kind==='option'?optionPremium(p.symbol,p.strike,p.optionType,p.expiryDays)*100*p.contracts:(Number(p.qty)||0)*valuationPrice(p.symbol))});
+ const allocations={};state.positions.forEach(p=>{const category=p.kind==='option'?'Options':(categories[p.symbol]||'other');allocations[category]=(allocations[category]||0)+currentValue(p)});
  const allocation=document.getElementById('portfolioAllocation');if(allocation){const totalAlloc=Object.values(allocations).reduce((a,b)=>a+b,0);allocation.textContent=Object.keys(allocations).length?Object.entries(allocations).map(([k,v])=>k+': '+money(v)+' ('+(totalAlloc>0?(v/totalAlloc*100).toFixed(1):'0.0')+'%)').join(' · '):'No investments yet. Your $300 starts as available paper cash.';}
 }
 render();
