@@ -246,6 +246,14 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tf-custom input, .tf-custom select { margin: 0; min-width: 0; }
 .tf-custom-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; margin-top: 8px; }
 .tf-custom-actions button { min-height: 44px; min-width: 0; }
+.voice-box{border:1px solid #4c3264;border-radius:14px;padding:12px;margin:12px 0;background:#140e1e;min-width:0}
+.voice-state{font-weight:800;letter-spacing:.04em;font-size:13px;color:var(--silver);margin:8px 0;overflow-wrap:anywhere}
+.voice-listening{color:#ff5c7a}.voice-thinking{color:var(--purple)}.voice-speaking{color:var(--green)}
+.voice-transcript{color:var(--silver);font-size:14px;line-height:1.5;overflow-wrap:anywhere;min-height:22px}
+.voice-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:8px 0}
+.voice-grid button,.voice-box>button{min-height:48px;width:100%;min-width:0;overflow-wrap:anywhere}
+.voice-grid select{min-height:48px;min-width:0;max-width:100%;font-size:16px}
+.voice-box button:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -497,6 +505,27 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       <button type="button" class="ai-chip" id="aiSignalChip" onclick="sendAiBrainSuggested(this)">Explain the current rule-based signal</button>
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">How is my drawdown?</button>
       <button type="button" class="ai-chip" onclick="sendAiBrainSuggested(this)">What should I learn next?</button>
+    </div>
+    <div class="voice-box" id="voiceBox">
+      <div class="label">VOICE COMPANION · SAME AI BRAIN · CANNOT TRADE</div>
+      <div id="voiceState" class="voice-state" aria-live="polite">■ STOPPED</div>
+      <div id="voiceTranscript" class="voice-transcript" aria-live="polite">Your words will appear here.</div>
+      <button type="button" class="primary" id="voiceStartBtn" onclick="startVoiceSession()">🎙 Talk to RIXO</button>
+      <div class="voice-grid">
+        <button type="button" class="secondary" id="voiceDoneBtn" onclick="voiceDoneTalking()">Done talking — send</button>
+        <button type="button" class="secondary" id="voiceInterruptBtn" onclick="voiceInterrupt()">Interrupt</button>
+        <button type="button" class="secondary" id="voiceEndBtn" onclick="endVoiceSession()">End session</button>
+        <button type="button" class="secondary" id="voiceStopSpeechBtn" onclick="voiceStopSpeech()">Stop speaking</button>
+      </div>
+      <button type="button" class="secondary" id="voiceReplayBtn" onclick="voiceReplayLast()">Replay last answer</button>
+      <button type="button" class="secondary" id="voiceRecorderBtn" style="display:none" onclick="voiceUseRecorder()">Use recorder + Whisper instead</button>
+      <div class="voice-grid">
+        <select id="voiceGender" aria-label="Voice" onchange="onVoicePrefsChange()"><option value="female">Female voice (if available)</option><option value="male">Male voice (if available)</option></select>
+        <select id="voiceRate" aria-label="Speaking speed" onchange="onVoicePrefsChange()"><option value="0.8">Slower</option><option value="1">Normal speed</option><option value="1.15">Faster</option><option value="1.3">Fastest</option></select>
+      </div>
+      <div id="voiceVoiceLabel" class="ai-status"></div>
+      <div id="voiceStatus" class="ai-status" aria-live="polite">One tap starts. On iPhone each turn is recorded and sent to your Cloudflare Worker / Workers AI Whisper to transcribe (not stored by this app or Worker), RIXO answers in chat and out loud, then listens again until you end it.</div>
+      <p class="notice">iPhone limits, honestly: foreground only — no background listening, no Siri or wake word, no phone calls, and iOS may re-ask microphone permission every time the app is fully reopened. Browser voices are whatever iOS offers the web (often only Samantha for en-US), so a male voice is used only if one is actually available. Voice can never buy, sell, or change your paper account.</p>
     </div>
     <div id="aiChatLog" class="ai-chat-log" aria-live="polite"></div>
     <div id="aiChatLoading" class="ai-loading" style="display:none">RIXO AI Brain is thinking…</div>
@@ -4991,7 +5020,7 @@ function aiBrainErrorText(status, serverError) {
   if (status === 502) return "The AI provider had an error and did not return an answer. This is on the provider's side; try again in a minute." + detail;
   return "The AI service returned an unexpected error (HTTP " + status + "). No answer was generated; the rule-based assistant below still works." + detail;
 }
-async function sendAiBrainMessage(textOverride) {
+async function sendAiBrainMessage(textOverride, opts) {
   if (aiChatLoading) return false;
   const input = document.getElementById("aiChatInput");
   const fromInput = textOverride === undefined || textOverride === null;
@@ -5021,7 +5050,7 @@ async function sendAiBrainMessage(textOverride) {
   try {
     const res = await fetchWithTimeout(proxy.replace(/\/$/, "") + "/api/ai/analyze", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: message, history: history, context: buildAiContext() })
+      body: JSON.stringify(Object.assign({ message: message, history: history, context: buildAiContext() }, opts && opts.mode === "voice" ? { mode: "voice" } : {}))
     }, AI_CHAT_TIMEOUT_MS);
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
@@ -5066,6 +5095,280 @@ function clearAiChat() {
   return true;
 }
 /* ================= PHASE 9B: RIXO AI BRAIN — END ================= */
+
+
+/* ================= PHASE 9C: VOICE COMPANION =================
+   Two-way voice for the EXISTING AI Brain only. A transcript has exactly
+   one destination: sendAiBrainMessage(text,{mode:"voice"}) — the same
+   /api/ai/analyze endpoint, buildAiContext(), history and rixo_ai_chat_v1
+   as typed chat. There is no intent parser and no code path from voice to
+   trade/order/position/account functions; "buy AAPL" is just a chat
+   question the AI system prompt refuses to execute.
+   Engine choice (researched Dec 2026): webkitSpeechRecognition wedges in
+   installed iOS PWAs — WebKit 321436 (after speechSynthesis, no
+   onresult/onerror/onend in standalone) and 331739 (audio-capture after
+   stop) break exactly the listen->speak->listen loop. So on ALL iOS the
+   primary engine is getUserMedia+MediaRecorder -> Worker Whisper;
+   browser recognition is used only off iOS, with a recorder fallback
+   offered after repeated failures. Cloudflare does not officially list
+   Whisper formats and iOS audio/mp4 muxing is unverified live, so the
+   Worker retries/falls back and errors are shown honestly.
+   Foreground only: no background listening, Siri, calls, or wake word.
+   Mic tracks are stopped on end/interrupt/tab-hide. Prefs only in
+   rixo_voice_prefs_v1; the account key is never touched here. */
+const VOICE_PREFS_KEY = "rixo_voice_prefs_v1";
+const VOICE_MAX_RECORD_MS = 30000, VOICE_MAX_BYTES = 2 * 1024 * 1024;
+let voicePrefs = loadVoicePrefs();
+let voiceSession = { active:false, state:"stopped", engine:null, recognition:null,
+  stream:null, recorder:null, chunks:[], transcript:"", failures:0, epoch:0,
+  turn:0, cancelled:false, lastAnswer:"", maxTimer:null, silenceTimer:null,
+  audioCtx:null, silence:null, mime:"", offerRecorder:false };
+function loadVoicePrefs(){ try{ const p=JSON.parse(localStorage.getItem(VOICE_PREFS_KEY)||"null");
+  if(p&&typeof p==="object") return { gender:p.gender==="male"?"male":"female",
+    rate:[0.8,1,1.15,1.3].indexOf(Number(p.rate))>=0?Number(p.rate):1 }; }catch(e){}
+  return { gender:"female", rate:1 }; }
+function saveVoicePrefs(){ try{ localStorage.setItem(VOICE_PREFS_KEY,JSON.stringify(voicePrefs)); }catch(e){} }
+function voiceEl(id){ return document.getElementById(id); }
+function voiceIsIOS(){ const ua=String((navigator&&navigator.userAgent)||"");
+  return /iPhone|iPad|iPod/.test(ua)||(navigator&&navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); }
+function voiceStandalone(){ try{ return navigator.standalone===true||
+  (typeof window.matchMedia==="function"&&window.matchMedia("(display-mode: standalone)").matches); }catch(e){ return false; } }
+function voiceRecognitionCtor(){ return window.SpeechRecognition||window.webkitSpeechRecognition||null; }
+function voiceRecorderAvailable(){ return !!(navigator&&navigator.mediaDevices&&
+  typeof navigator.mediaDevices.getUserMedia==="function"&&typeof window.MediaRecorder==="function"); }
+function voiceDetectEngine(){
+  if(voiceIsIOS()) return voiceRecorderAvailable()?"recorder":null; // WebKit 321436/331739
+  if(voiceRecognitionCtor()) return "recognition";
+  return voiceRecorderAvailable()?"recorder":null; }
+function setVoiceState(state,message){ voiceSession.state=state;
+  const labels={listening:"● LISTENING — speak now",thinking:"◌ THINKING — RIXO is working on it",
+    speaking:"▶ SPEAKING — tap Interrupt to cut in",stopped:"■ STOPPED"};
+  const el=voiceEl("voiceState"); if(el){ el.textContent=labels[state]||labels.stopped;
+    el.className="voice-state voice-"+state; }
+  if(message!==undefined){ const s=voiceEl("voiceStatus"); if(s) s.textContent=message; }
+  const t=voiceEl("voiceTranscript");
+  if(t) t.textContent=voiceSession.transcript?("You said: “"+voiceSession.transcript+"”"):"Your words will appear here.";
+  const dis=function(id,v){ const b=voiceEl(id); if(b) b.disabled=!!v; };
+  dis("voiceStartBtn",voiceSession.active); dis("voiceDoneBtn",state!=="listening");
+  dis("voiceInterruptBtn",state!=="speaking"); dis("voiceEndBtn",!voiceSession.active);
+  dis("voiceStopSpeechBtn",state!=="speaking");
+  const offer=voiceEl("voiceRecorderBtn");
+  if(offer) offer.style.display=voiceSession.offerRecorder?"block":"none"; }
+/* --- TTS --- */
+function voiceCleanText(text){ let s=String(text||"");
+  s=s.replace(/```[\s\S]*?```/g," ").replace(/`([^`]*)`/g,"$1")
+     .replace(/!?\[[^\]]*\]\(([^)]*)\)/g," ").replace(/https?:\/\/\S+/g," ")
+     .replace(/^\s{0,3}#{1,6}\s*/gm,"").replace(/^\s*[-*•]\s+/gm,"")
+     .replace(/^\s*\d+[.)]\s+/gm,"").replace(/[*_~>#|]/g," ")
+     .replace(/—|–/g,", ").replace(/\bEUR\/USD\b/g,"euro dollar")
+     .replace(/-\$([\d,]+)(?:\.(\d{2}))?/g,function(m,d,c){ return "minus "+d.replace(/,/g,"")+" dollars"+(c&&c!=="00"?" and "+Number(c)+" cents":""); })
+     .replace(/\$([\d,]+)(?:\.(\d{2}))?/g,function(m,d,c){ return d.replace(/,/g,"")+" dollars"+(c&&c!=="00"?" and "+Number(c)+" cents":""); })
+     .replace(/(-?\d+(?:\.\d+)?)\s*%/g,"$1 percent")
+     .replace(/\s+/g," ").trim(); return s; }
+function voiceChunkText(text,max){ max=max||180; const s=voiceCleanText(text); if(!s) return [];
+  const parts=s.match(/[^.!?]+[.!?]+|[^.!?]+$/g)||[s]; const out=[]; let cur="";
+  const pushLong=function(p){ while(p.length>max){ let i=p.lastIndexOf(" ",max); if(i<40)i=max;
+    out.push(p.slice(0,i).trim()); p=p.slice(i).trim(); } return p; };
+  parts.forEach(function(raw){ let p=raw.trim(); if(!p)return;
+    if((cur+" "+p).trim().length<=max){ cur=(cur+" "+p).trim(); return; }
+    if(cur){ out.push(cur); cur=""; } cur=p.length>max?pushLong(p):p; });
+  if(cur) out.push(cur); return out.filter(Boolean); }
+const VOICE_FEMALE=["samantha","ava","allison","susan","zira","karen","moira","tessa","fiona","veena","serena","catherine","joanna","salli","kendra","kimberly","female","nicky"];
+const VOICE_MALE=["daniel","alex","aaron","fred","david","rishi","tom","gordon","arthur","oliver","james","matthew","joey","justin","male","reed","rocko"];
+function voicePickVoice(voices,gender){ voices=Array.isArray(voices)?voices:[];
+  const en=voices.filter(function(v){ return /^en([-_]|$)/i.test(v.lang||""); });
+  const pool=en.length?en:voices; if(!pool.length) return {voice:null,matched:false,label:"No system voices reported yet — the device default will be used."};
+  const names=gender==="male"?VOICE_MALE:VOICE_FEMALE;
+  // Browsers expose no gender field; match known voice names only, never guess.
+  for(let i=0;i<names.length;i++){ const v=pool.find(function(x){
+    return new RegExp("(^|[^a-z])"+names[i]+"([^a-z]|$)","i").test(String(x.name||"")); });
+    if(v) return {voice:v,matched:true,label:"Voice: "+v.name+" ("+(v.lang||"")+")"}; }
+  const v=pool.find(function(x){ return x.default; })||pool[0];
+  return {voice:v,matched:false,label:"No clearly "+gender+" voice is available in this browser (iPhone web often offers only Samantha for en-US), so RIXO will use "+v.name+"."}; }
+function voiceVoices(){ try{ return (window.speechSynthesis&&window.speechSynthesis.getVoices())||[]; }catch(e){ return []; } }
+function renderVoicePrefs(){ const g=voiceEl("voiceGender"),r=voiceEl("voiceRate");
+  if(g) g.value=voicePrefs.gender; if(r) r.value=String(voicePrefs.rate);
+  const l=voiceEl("voiceVoiceLabel");
+  if(l) l.textContent=window.speechSynthesis?voicePickVoice(voiceVoices(),voicePrefs.gender).label
+    :"Spoken answers are not supported in this browser; answers still appear in chat."; }
+function onVoicePrefsChange(){ const g=voiceEl("voiceGender"),r=voiceEl("voiceRate");
+  voicePrefs={ gender:g&&g.value==="male"?"male":"female",
+    rate:[0.8,1,1.15,1.3].indexOf(Number(r&&r.value))>=0?Number(r.value):1 };
+  saveVoicePrefs(); renderVoicePrefs(); }
+function voicePrimeTts(){ // MUST run synchronously inside the tap handler on iOS
+  try{ if(!window.speechSynthesis||typeof window.SpeechSynthesisUtterance!=="function") return false;
+    const u=new window.SpeechSynthesisUtterance(" "); u.volume=0;
+    window.speechSynthesis.speak(u); return true; }catch(e){ return false; } }
+function voiceSpeak(text,onDone){ const chunks=voiceChunkText(text,180);
+  if(!window.speechSynthesis||typeof window.SpeechSynthesisUtterance!=="function"||!chunks.length) return false;
+  const epoch=++voiceSession.epoch; const picked=voicePickVoice(voiceVoices(),voicePrefs.gender);
+  setVoiceState("speaking",picked.label); let remaining=chunks.length;
+  chunks.forEach(function(chunk){ const u=new window.SpeechSynthesisUtterance(chunk);
+    if(picked.voice) u.voice=picked.voice; u.lang=(picked.voice&&picked.voice.lang)||"en-US";
+    u.rate=voicePrefs.rate;
+    const fin=function(){ if(epoch!==voiceSession.epoch) return; // cancel() fires onend; epoch guards it
+      if(--remaining<=0&&onDone) onDone(); };
+    u.onend=fin; u.onerror=fin; window.speechSynthesis.speak(u); });
+  return true; }
+function voiceCancelSpeech(){ voiceSession.epoch++;
+  try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){} }
+function voiceStopSpeech(){ voiceCancelSpeech();
+  setVoiceState("stopped","Speaking stopped. The full answer is in the chat above. Tap Talk to RIXO to go again.");
+  voiceSession.active=false; setVoiceState("stopped"); }
+function voiceReplayLast(){ const last=voiceSession.lastAnswer||
+    (aiChatMessages.filter(function(m){return m.role==="assistant";}).slice(-1)[0]||{}).content||"";
+  if(!last){ setVoiceState(voiceSession.state,"No AI answer to replay yet."); return false; }
+  voiceCancelSpeech();
+  return voiceSpeak(last,function(){ if(!voiceSession.active) setVoiceState("stopped","Replay finished."); }); }
+/* --- mic teardown --- */
+function voiceStopMic(){ if(voiceSession.maxTimer) clearTimeout(voiceSession.maxTimer);
+  if(voiceSession.silenceTimer) clearInterval(voiceSession.silenceTimer);
+  voiceSession.maxTimer=voiceSession.silenceTimer=null;
+  if(voiceSession.stream){ try{ voiceSession.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} }
+  voiceSession.stream=null;
+  if(voiceSession.audioCtx){ try{ voiceSession.audioCtx.close(); }catch(e){} voiceSession.audioCtx=null; } }
+function endVoiceSession(message){ voiceSession.active=false; voiceSession.cancelled=true; voiceSession.turn++;
+  voiceCancelSpeech();
+  if(voiceSession.recognition){ try{ voiceSession.recognition.abort(); }catch(e){} voiceSession.recognition=null; }
+  if(voiceSession.recorder&&voiceSession.recorder.state==="recording"){
+    try{ voiceSession.recorder.stop(); }catch(e){} }
+  voiceSession.recorder=null; voiceStopMic();
+  setVoiceState("stopped",message||"Voice session ended. Microphone is off."); }
+function voiceInterrupt(){ if(voiceSession.state!=="speaking") return;
+  voiceCancelSpeech(); if(voiceSession.active) voiceListen();
+  else setVoiceState("stopped","Interrupted."); }
+/* --- turn processing: transcript -> AI chat ONLY --- */
+async function voiceProcessTranscript(text){ text=String(text||"").trim().slice(0,1000);
+  if(!text){ voiceSession.active=false;
+    setVoiceState("stopped","I didn't catch any words. Tap Talk to RIXO and try again, or type below."); return false; }
+  voiceSession.transcript=text; voiceSession.failures=0; const turn=++voiceSession.turn;
+  setVoiceState("thinking","Sending your words to the same RIXO AI Brain chat. Voice cannot trade or change your account.");
+  const ok=await sendAiBrainMessage(text,{mode:"voice"});
+  if(turn!==voiceSession.turn) return false; // ended while thinking: chat keeps answer, no speech/mic
+  if(!ok){ voiceSession.active=false;
+    setVoiceState("stopped","The AI did not answer — see the chat message above. Your account is untouched. Tap Talk to RIXO to retry."); return false; }
+  const last=aiChatMessages.filter(function(m){return m.role==="assistant";}).slice(-1)[0];
+  voiceSession.lastAnswer=last?last.content:"";
+  if(!voiceSpeak(voiceSession.lastAnswer,function(){
+      if(voiceSession.active&&turn===voiceSession.turn) voiceListen(); })){
+    voiceSession.active=false;
+    setVoiceState("stopped","Answer is in the chat above (spoken voice unavailable here). Tap Talk to RIXO for another turn."); }
+  return true; }
+/* --- recognition (off iOS only) --- */
+function voiceRecognitionFailure(msg){ voiceSession.failures++;
+  if(voiceSession.failures>=2&&voiceRecorderAvailable()) voiceSession.offerRecorder=true;
+  voiceSession.active=false; voiceSession.recognition=null;
+  setVoiceState("stopped",msg+(voiceSession.offerRecorder?" Browser recognition keeps failing here — tap Use recorder + Whisper instead.":"")); }
+function voiceListenRecognition(){ const Ctor=voiceRecognitionCtor(); if(!Ctor) return false;
+  const rec=new Ctor(); voiceSession.recognition=rec; voiceSession.transcript="";
+  rec.lang="en-US"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
+  let finalText="", errored=false;
+  rec.onresult=function(e){ let interim="";
+    for(let i=e.resultIndex||0;i<e.results.length;i++){ const r=e.results[i];
+      if(r.isFinal) finalText+=r[0].transcript; else interim+=r[0].transcript; }
+    voiceSession.transcript=(finalText+interim).trim(); setVoiceState("listening"); };
+  rec.onerror=function(e){ errored=true; const code=(e&&e.error)||"error";
+    if(code==="not-allowed"||code==="service-not-allowed"){
+      if(voiceRecorderAvailable()) voiceSession.offerRecorder=true;
+      voiceRecognitionFailure("Microphone/recognition was not allowed. Allow the microphone in browser settings, or type below."); }
+    else if(code==="no-speech") voiceRecognitionFailure("No speech heard.");
+    else if(code!=="aborted") voiceRecognitionFailure("Speech recognition error ("+code+")."); };
+  rec.onend=function(){ if(errored||!voiceSession.active||voiceSession.cancelled) return;
+    voiceSession.recognition=null;
+    if(finalText.trim()||voiceSession.transcript) voiceProcessTranscript(finalText.trim()||voiceSession.transcript);
+    else voiceRecognitionFailure("Recognition ended with no words."); };
+  setVoiceState("listening","Listening with browser recognition. Pause when done, or tap Done talking.");
+  try{ rec.start(); }catch(e){ voiceRecognitionFailure("Recognition could not start."); return false; }
+  return true; }
+/* --- recorder + Whisper --- */
+function voicePickMime(){ const list=["audio/mp4","audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus","audio/ogg"];
+  if(typeof window.MediaRecorder!=="function"||typeof window.MediaRecorder.isTypeSupported!=="function") return "";
+  return list.find(function(m){ try{ return window.MediaRecorder.isTypeSupported(m); }catch(e){ return false; } })||""; }
+// Pure silence decision, unit-tested: only auto-send after real speech,
+// then 1.8s below threshold. Tap-to-send always works regardless.
+function voiceSilenceDecision(s,rms,now){ s=s||{heard:false,quietSince:null,startedAt:now};
+  if(rms>=0.02){ s.heard=true; s.quietSince=null; }
+  else if(s.heard){ if(s.quietSince===null) s.quietSince=now;
+    else if(now-s.quietSince>=1800) return {state:s,send:true}; }
+  return {state:s,send:false}; }
+function voiceStartSilenceWatch(stream){ try{
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+  const ctx=new AC(); voiceSession.audioCtx=ctx;
+  const src=ctx.createMediaStreamSource(stream), an=ctx.createAnalyser(); an.fftSize=512; src.connect(an);
+  const buf=new Uint8Array(an.fftSize); voiceSession.silence={heard:false,quietSince:null,startedAt:Date.now()};
+  voiceSession.silenceTimer=setInterval(function(){ an.getByteTimeDomainData(buf);
+    let sum=0; for(let i=0;i<buf.length;i++){ const v=(buf[i]-128)/128; sum+=v*v; }
+    const d=voiceSilenceDecision(voiceSession.silence,Math.sqrt(sum/buf.length),Date.now());
+    voiceSession.silence=d.state; if(d.send) voiceFinishRecording(); },100);
+  return true; }catch(e){ return false; } }
+async function voiceListenRecorder(){
+  let stream;
+  try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch(e){ voiceSession.active=false;
+    setVoiceState("stopped",(e&&(e.name==="NotAllowedError"||e.name==="SecurityError"))
+      ?"Microphone permission was denied. On iPhone: Settings > Safari (or this app) > Microphone > Allow, then tap Talk to RIXO again. iOS may re-ask every time the app is fully reopened. Typing below always works."
+      :"Microphone could not start ("+((e&&e.name)||"error")+"). Typing below always works."); return false; }
+  if(!voiceSession.active){ stream.getTracks().forEach(function(t){t.stop();}); return false; }
+  voiceSession.stream=stream; voiceSession.chunks=[]; voiceSession.transcript="";
+  voiceSession.mime=voicePickMime();
+  let rec; try{ rec=voiceSession.mime?new window.MediaRecorder(stream,{mimeType:voiceSession.mime})
+    :new window.MediaRecorder(stream); }catch(e){ voiceStopMic(); voiceSession.active=false;
+    setVoiceState("stopped","Audio recording is not supported in this browser. Type below instead."); return false; }
+  voiceSession.recorder=rec; voiceSession.mime=rec.mimeType||voiceSession.mime||"audio/mp4";
+  rec.ondataavailable=function(e){ if(e.data&&e.data.size) voiceSession.chunks.push(e.data); };
+  rec.onstop=function(){ const chunks=voiceSession.chunks, mime=voiceSession.mime;
+    voiceSession.recorder=null; voiceStopMic();
+    if(voiceSession.cancelled||!voiceSession.active) return;
+    voiceTranscribeBlob(new Blob(chunks,{type:mime}),mime); };
+  setVoiceState("listening","Recording ("+voiceSession.mime+"). Speak, then pause about 2 seconds or tap Done talking — tap is the reliable way. Max 30 seconds. Audio goes to your Cloudflare Worker / Workers AI Whisper to transcribe; this app and Worker do not store it.");
+  rec.start(); voiceStartSilenceWatch(stream);
+  voiceSession.maxTimer=setTimeout(function(){ voiceFinishRecording(); },VOICE_MAX_RECORD_MS);
+  return true; }
+function voiceFinishRecording(){ if(voiceSession.silenceTimer) clearInterval(voiceSession.silenceTimer);
+  voiceSession.silenceTimer=null;
+  if(voiceSession.recorder&&voiceSession.recorder.state==="recording") voiceSession.recorder.stop(); }
+async function voiceTranscribeBlob(blob,mime){
+  if(!blob||!blob.size){ voiceSession.active=false;
+    setVoiceState("stopped","No audio was captured. Tap Talk to RIXO and try again."); return false; }
+  if(blob.size>VOICE_MAX_BYTES){ voiceSession.active=false;
+    setVoiceState("stopped","That recording was over 2 MB, so it was not sent. Keep turns under 30 seconds."); return false; }
+  const proxy=getProxyUrl(); const turn=voiceSession.turn;
+  setVoiceState("thinking","Transcribing with Whisper…");
+  try{ const res=await fetchWithTimeout(proxy.replace(/\/$/,"")+"/api/ai/transcribe",
+      {method:"POST",headers:{"Content-Type":mime||blob.type||"audio/mp4"},body:blob},30000);
+    let data=null; try{ data=await res.json(); }catch(e){}
+    if(turn!==voiceSession.turn||!voiceSession.active) return false;
+    if(!res.ok){ voiceSession.active=false;
+      setVoiceState("stopped",res.status===429?"Voice limit reached for now (rate or daily AI allowance). Wait a bit, or type below."
+        :res.status===413?"Recording too large for the Worker. Keep it shorter."
+        :"Transcription failed (HTTP "+res.status+((data&&data.error)?": "+data.error:"")+"). This can mean Whisper could not decode this browser's audio format — it is not faked or retried silently in the app. Type below, or try again."); return false; }
+    const text=String((data&&data.text)||"").trim();
+    if(!text){ voiceSession.active=false;
+      setVoiceState("stopped","Whisper heard no clear words. Tap Talk to RIXO and speak a little closer."); return false; }
+    return voiceProcessTranscript(text);
+  }catch(e){ voiceSession.active=false;
+    setVoiceState("stopped","Could not reach your Worker to transcribe (offline or timeout). Your account is untouched; typing below may also need connection."); return false; } }
+function voiceListen(){ voiceSession.cancelled=false;
+  return voiceSession.engine==="recognition"?voiceListenRecognition():voiceListenRecorder(); }
+function voiceDoneTalking(){ if(voiceSession.state!=="listening") return;
+  if(voiceSession.engine==="recognition"&&voiceSession.recognition){ try{ voiceSession.recognition.stop(); }catch(e){} }
+  else voiceFinishRecording(); }
+function voiceUseRecorder(){ voicePrimeTts(); voiceSession.engine="recorder"; voiceSession.offerRecorder=false;
+  voiceSession.active=true; voiceSession.cancelled=false; return voiceListenRecorder(); }
+function startVoiceSession(){ voicePrimeTts(); // synchronous in tap: iOS TTS unlock
+  const engine=voiceDetectEngine();
+  if(!engine){ setVoiceState("stopped","Voice input is not available in this browser (no microphone recorder or recognition). Text chat below works normally."); return false; }
+  voiceSession.engine=engine; voiceSession.active=true; voiceSession.cancelled=false;
+  return voiceListen(); }
+if(typeof document!=="undefined"&&document.addEventListener){
+  document.addEventListener("visibilitychange",function(){
+    if(document.hidden&&(voiceSession.active||voiceSession.state==="speaking"))
+      endVoiceSession("Voice stopped because the app left the foreground. iPhone web apps cannot listen in the background."); }); }
+if(window.addEventListener) window.addEventListener("pagehide",function(){
+  if(voiceSession.active) endVoiceSession(); });
+try{ if(window.speechSynthesis&&"onvoiceschanged" in window.speechSynthesis)
+  window.speechSynthesis.onvoiceschanged=renderVoicePrefs; }catch(e){}
+/* ================= PHASE 9C: END ================= */
 
 /* ================= UPDATE-ON-LOAD NOTICE =================
    A Home Screen PWA can sit on an old cached version for a long time. On
@@ -5141,6 +5444,7 @@ renderTimeframeUI();
 drawChart();
 drawPortfolioChart();
 renderAiChat();
+renderVoicePrefs(); setVoiceState("stopped");
 renderAiBrainStatus();
 autoConnectLiveData();
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
