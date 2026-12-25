@@ -697,7 +697,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   <h2>Watchtower (Phase 9D-1)</h2>
   <div class="card wt-box" id="watchtower">
     <div class="paper-label" role="note">PAPER TRADE — SIMULATED — NO REAL MONEY</div>
-    <p class="notice"><strong>In-app monitoring only while RIXO is open — no 24/7, no push, no calls, no sync yet.</strong> When this app is closed your iPhone runs none of its code, so nothing is watched and no alert can reach you. Checks happen on the existing live refresh, on fresh live quotes only (60 seconds for stocks/crypto, 120 seconds for EUR/USD); stale, missing or sample data never fires an alert. Rules are fixed and rule-based — the AI only explains facts when you tap it. Watchtower can never buy, sell, submit, close or change an order or position. Not financial advice.</p>
+    <p class="notice"><strong>In-app monitoring while RIXO is open, plus optional opt-in push below (snapshot-only, no live watching while closed).</strong> When this app is closed your iPhone runs none of its code, so nothing is watched and no alert can reach you. Checks happen on the existing live refresh, on fresh live quotes only (60 seconds for stocks/crypto, 120 seconds for EUR/USD); stale, missing or sample data never fires an alert. Rules are fixed and rule-based — the AI only explains facts when you tap it. Watchtower can never buy, sell, submit, close or change an order or position. Not financial advice.</p>
     <div id="wtOverview"></div>
     <div class="wt-grid">
       <button class="secondary" id="wtOnBtn" aria-pressed="false" onclick="wtSetEnabled(true)">WATCHTOWER ON</button>
@@ -705,7 +705,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     </div>
     <button class="secondary" id="wtEmergencyBtn" onclick="wtEmergencyOff()">EMERGENCY OFF — STOP ALL WATCHTOWER ALERTS</button>
     <button class="secondary" onclick="document.getElementById('wtScanSection').scrollIntoView()">GO TO OPPORTUNITY SCANNER ↓</button>
-    <h3>ALERT HISTORY (THIS DEVICE, IN-APP)</h3>
+    <h3>PUSH ALERTS (PHASE 9D-2, OPT-IN)</h3>
+<p class="notice">Optional. Pairs this iPhone only. Syncs only cash, positions, open orders, watchlist and Watchtower thresholds. Snapshot-only alerts, 15-minute freshness, quiet 10 PM-8 AM, no dollar amounts on lock screen. Can never trade.</p>
+<div id="wtSyncStatus" class="notice">Push sync: not paired.</div>
+<div class="wt-grid">
+<button class="primary" onclick="wtSyncPair()">PAIR + ENABLE PUSH</button>
+<button class="secondary" onclick="wtSyncNow(true)">SYNC NOW</button>
+<button class="secondary" onclick="wtSyncPause()">PAUSE SYNC</button>
+<button class="secondary" onclick="wtSyncResume()">RESUME SYNC</button>
+</div>
+<button class="secondary" onclick="wtSyncDelete()">DELETE SYNC + REVOKE THIS DEVICE</button>
+<h3>ALERT HISTORY (THIS DEVICE, IN-APP)</h3>
     <div id="wtHistory"></div>
     <div class="wt-grid">
       <button class="secondary" onclick="wtAcknowledge()">Acknowledge all</button>
@@ -6372,6 +6382,60 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     }).catch(function () {});
   });
 }
+</script>
+
+<script>
+// Phase 9D-2 push sync (opt-in). Write-only token, minimal snapshot.
+const WT_SYNC_URL="https://rixo-watchtower.jvirden31.workers.dev";
+const WT_SYNC_KEY="rixo_watchtower_sync_v1";
+function wtSyncLoad(){try{return JSON.parse(localStorage.getItem(WT_SYNC_KEY)||"null")}catch(e){return null}}
+function wtSyncSave(v){try{v?localStorage.setItem(WT_SYNC_KEY,JSON.stringify(v)):localStorage.removeItem(WT_SYNC_KEY)}catch(e){}}
+function wtSyncStatus(t){const el=document.getElementById("wtSyncStatus");if(el)el.textContent=t}
+function wtB64(x){const p="=".repeat((4-x.length%4)%4);const r=atob((x+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(r,c=>c.charCodeAt(0))}
+async function wtSyncPair(){
+ try{
+  wtSyncStatus("Pairing...");
+  const reg=await navigator.serviceWorker.ready;
+  const perm=await Notification.requestPermission();
+  if(perm!=="granted"){wtSyncStatus("Notifications not allowed: "+perm);return}
+  const h=await (await fetch(WT_SYNC_URL+"/health")).json();
+  const old=await reg.pushManager.getSubscription();if(old)await old.unsubscribe();
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:wtB64(h.vapidPublicKey)});
+  const pr=await (await fetch(WT_SYNC_URL+"/pair/start",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).json();
+  const ex=await (await fetch(WT_SYNC_URL+"/pair/exchange",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pairingSecret:pr.pairingSecret})})).json();
+  if(!ex.token){wtSyncStatus("Pairing failed.");return}
+  wtSyncSave({token:ex.token,paused:false});
+  const rr=await fetch(WT_SYNC_URL+"/push/register",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+ex.token},body:JSON.stringify(sub)});
+  wtSyncStatus("Paired. Push registered: "+rr.status+". Syncing...");
+  await wtSyncNow(true);
+  const tr=await fetch(WT_SYNC_URL+"/push/test",{method:"POST",headers:{authorization:"Bearer "+ex.token},body:"{}"});
+  const tj=await tr.json().catch(()=>({}));
+  wtSyncStatus("Paired + push enabled. Test provider status: "+(tj.providerStatus||tr.status)+" (accepted is not guaranteed delivery).");
+ }catch(e){wtSyncStatus("Pairing error: "+e.message)}
+}
+function wtSnapshot(){
+ const positions=(state.positions||[]).map(p=>({symbol:p.symbol,value:currentValue(p),cost:p.cost||0,kind:p.kind||"stock",expiry:p.expiry||null}));
+ const prices={};positions.forEach(p=>{});
+ return {snapshotAt:Date.now(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||"America/New_York",
+  cash:state.cash,positions,
+  openOrders:(state.orders||[]).map(o=>({symbol:o.symbol,trigger:o.limitPrice||o.trigger||o.price||null,type:o.type})),
+  watchlist:(typeof watchlistSymbols==="function"?watchlistSymbols():[]),
+  thresholds:(typeof watchtower!=="undefined"?watchtower.thresholds:{})};
+}
+async function wtSyncNow(manual){
+ const s=wtSyncLoad();if(!s||!s.token){if(manual)wtSyncStatus("Not paired.");return}
+ if(s.paused){if(manual)wtSyncStatus("Sync paused.");return}
+ try{
+  const r=await fetch(WT_SYNC_URL+"/snapshot",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+s.token},body:JSON.stringify(wtSnapshot())});
+  const j=await r.json().catch(()=>({}));
+  wtSyncStatus(r.ok?("Synced "+new Date().toLocaleTimeString()+(j.stale?" (stale)":"")+". Alerts: "+((j.alerts||[]).join(", ")||"none")):("Sync failed: "+r.status));
+ }catch(e){if(manual)wtSyncStatus("Sync error: "+e.message)}
+}
+async function wtSyncPause(){const s=wtSyncLoad();if(!s)return;await fetch(WT_SYNC_URL+"/pause",{method:"POST",headers:{authorization:"Bearer "+s.token},body:"{}"});s.paused=true;wtSyncSave(s);wtSyncStatus("Sync paused.")}
+async function wtSyncResume(){const s=wtSyncLoad();if(!s)return;await fetch(WT_SYNC_URL+"/resume",{method:"POST",headers:{authorization:"Bearer "+s.token},body:"{}"});s.paused=false;wtSyncSave(s);wtSyncStatus("Sync resumed.");wtSyncNow(true)}
+async function wtSyncDelete(){const s=wtSyncLoad();if(!s)return;await fetch(WT_SYNC_URL+"/delete",{method:"POST",headers:{authorization:"Bearer "+s.token},body:"{}"});wtSyncSave(null);wtSyncStatus("Sync deleted. This device revoked.")}
+setInterval(()=>wtSyncNow(false),5*60*1000);
+document.addEventListener("DOMContentLoaded",()=>{const s=wtSyncLoad();wtSyncStatus(s?("Push sync: paired"+(s.paused?" (paused)":"")+"."):"Push sync: not paired.")});
 </script>
 </body>
 </html>

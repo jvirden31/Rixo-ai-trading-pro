@@ -4,7 +4,7 @@
    worker entirely: they go straight to the network and are never cached,
    so a live quote can never be served stale from cache.
    This does not connect to a broker or send any trade. */
-const CACHE_NAME = "rixo-pro-v22";
+const CACHE_NAME = "rixo-pro-v23";
 const ASSETS = [
   "./",
   "./index.html",
@@ -53,3 +53,6 @@ self.addEventListener("fetch", (event) => {
     })
   );
 });
+
+self.addEventListener("push",function(e){var d={};try{d=e.data?e.data.json():{}}catch(x){}
+ e.waitUntil(self.registration.showNotification(d.title||"RIXO Watchtower",{body:d.body||"Open RIXO to verify."}));});
